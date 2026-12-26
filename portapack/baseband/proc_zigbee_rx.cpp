@@ -20,7 +20,6 @@
  */
 
 #include "proc_zigbee_rx.hpp"
-#include "zigbee_tables.hpp"
 
 #include "portapack_shared_memory.hpp"
 #include "event_m4.hpp"
@@ -235,6 +234,7 @@ void ZigbeeRxProcessor::on_message(const Message* const message) {
     if ((uint32_t)message->id == zigbee::kMessageId) {
         const auto& cfg = *reinterpret_cast<const zigbee::ZigbeeRxConfigureMessage*>(message);
         channel_ = cfg.channel;
+        custom_count_ = cfg.custom_count;
         for (uint8_t t = 0; t < 2; ++t) {
             const uint8_t set = 1 + t;
             set_valid_[set] = cfg.mask[t];
@@ -537,7 +537,7 @@ void ZigbeeRxProcessor::push_status() {
     msg.data[10] = (uint8_t)(peak >> 16);
     msg.data[11] = (uint8_t)(peak >> 24);
     /* table status: did the embedded custom tables actually register? */
-    msg.data[16] = zigbee_tables::kCustomCount;
+    msg.data[16] = custom_count_;
     msg.data[17] = set_cnt_[1];
     msg.data[18] = set_cnt_[2];
     msg.data[19] = (uint8_t)pipe_state_;

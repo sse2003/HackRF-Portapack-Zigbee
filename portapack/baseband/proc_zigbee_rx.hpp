@@ -109,6 +109,7 @@ class ZigbeeRxProcessor : public BasebandProcessor {
     int16_t bias_{0}; /* CFO estimate, Q12 rad/sample */
     uint32_t snap_chip0_{0};
     uint8_t channel_{11};
+    uint8_t custom_count_{0}; /* embedded custom tables applied */
 
     /* --- telemetry (status every ~500 ms) ----------------------------------- */
     static constexpr uint64_t kStatusIntervalSamples = 2000000; /* ~500 ms @4 MSPS */

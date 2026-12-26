@@ -177,6 +177,10 @@ void ZigbeeRxView::on_status(const zigbee::ZigbeeFrameMessage* const msg) {
                           ((uint32_t)msg->data[10] << 16) |
                           ((uint32_t)msg->data[11] << 24);
     const uint16_t noise = (uint16_t)msg->data[12] | ((uint16_t)msg->data[13] << 8);
+    const uint16_t level = (uint16_t)msg->data[14] | ((uint16_t)msg->data[15] << 8);
+    const uint8_t tables = msg->data[16];   /* embedded custom tables */
+    const uint8_t t1_syms = msg->data[17];  /* symbols known in table 1 */
+    const uint8_t state = msg->data[19];    /* baseband pipe state */
 
     std::string line = "B";
     line += to_string_dec_uint(bufs);
@@ -184,6 +188,21 @@ void ZigbeeRxView::on_status(const zigbee::ZigbeeFrameMessage* const msg) {
     line += to_string_dec_uint(noise);
     line += " P";
     line += to_string_dec_uint(peak);
+    line += " A";
+    line += to_string_dec_uint(level);
+    /* symbol bar proportional to level (safe push_back only) */
+    const uint8_t nbars = (uint8_t)(level / 10u);
+    line += ' ';
+    for (uint8_t b = 0; b < nbars && b < 12; ++b) {
+        line += '#';
+    }
+    /* table registration status: T<embedded>/<known-syms-table1> S<pipe> */
+    line += " T";
+    line += to_string_dec_uint(tables);
+    line += '/';
+    line += to_string_dec_uint(t1_syms);
+    line += " S";
+    line += to_string_dec_uint(state);
     text_status.set(line);
 }
 
