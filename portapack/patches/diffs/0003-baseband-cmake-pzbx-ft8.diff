@@ -1,0 +1,37 @@
+diff --git a/firmware/baseband/CMakeLists.txt b/firmware/baseband/CMakeLists.txt
+index 425fa90..2b67a1f 100644
+--- a/firmware/baseband/CMakeLists.txt
++++ b/firmware/baseband/CMakeLists.txt
+@@ -114,6 +114,7 @@ set(CSRC
+ 	${KERNSRC}
+ 	${TESTSRC}
+ 	${BOARDSRC}
++	${CHIBIOS}/os/various/syscalls.c
+ )
+ 
+ # C++ sources that can be compiled in ARM or THUMB mode depending on the global
+@@ -866,7 +867,7 @@ set(MODE_CPPSRC
+ # debug.h reach for fprintf; defining LOG_PRINTF empty keeps stdio out of the image and
+ # leaves the vendored header byte-identical to upstream.
+ set(MODE_FLAGS "-Os -DLOG_PRINTF\\(...\\)=")
+-DeclareTargets(PFT8 ft8_rx)
++DeclareTargets(PFT8 ft8_rx $<TARGET_OBJECTS:baseband_shared> ft8_libc_shim.c)
+ set(MODE_FLAGS "-O3")
+ 
+ ### WSPR RX
+@@ -1073,6 +1074,15 @@ set(MODE_CPPSRC
+ )
+ DeclareTargets(PGTX gps_tx)
+ 
++### Zigbee RX (IEEE 802.15.4 OQPSK 2.4 GHz, external on all tiers)
++
++set(MODE_FLAGS "-Os")
++set(MODE_CPPSRC
++	proc_zigbee_rx.cpp
++)
++DeclareTargets(PZBX zigbee_rx)
++set(MODE_FLAGS "-O3")
++
+ set(MODE_FLAGS "-O3")
+ 
+ set(MODE_CPPSRC

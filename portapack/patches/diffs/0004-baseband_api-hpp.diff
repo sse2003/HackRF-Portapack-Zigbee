@@ -1,0 +1,12 @@
+diff --git a/firmware/application/baseband_api.hpp b/firmware/application/baseband_api.hpp
+index a2720e7..421de6c 100644
+--- a/firmware/application/baseband_api.hpp
++++ b/firmware/application/baseband_api.hpp
+@@ -90,6 +90,7 @@ void set_btlerx(uint8_t channel_number);
+ void set_btletx(uint8_t channel_number, char* macAddress, char* advertisementData, uint8_t pduType);
+ 
+ void set_nrf(const uint32_t baudrate, const uint32_t word_length, const uint32_t trigger_value, const bool trigger_word);
++void set_zigbee_rx(uint8_t channel, uint8_t custom_count, const uint16_t* masks, const uint32_t* words);
+ 
+ void set_ook_data(const uint32_t stream_length, const uint32_t samples_per_bit, const uint8_t repeat, const uint32_t pause_symbols, const uint8_t de_bruijn_length = 0);
+ void kill_ook();

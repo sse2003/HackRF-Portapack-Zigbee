@@ -1,0 +1,56 @@
+diff --git a/firmware/common/message.hpp b/firmware/common/message.hpp
+index 69b56d5..e626239 100644
+--- a/firmware/common/message.hpp
++++ b/firmware/common/message.hpp
+@@ -232,6 +232,8 @@ class Message {
+         LrptRxStatus = 166,
+         LrptRxFrame = 167,
+         LrptRxBlock = 168,
++        ZigbeeRxConfigure = 169,
++        ZigbeeFrame = 170,
+         MAX
+     };
+ 
+@@ -3146,4 +3148,42 @@ struct GpsTxStatusMessage : public Message {
+     uint8_t active_svs{0u};
+     uint8_t sf_num{1u};
+ };
++
++struct ZigbeeRxConfigureMessage : public Message {
++    ZigbeeRxConfigureMessage(
++        const uint8_t channel,
++        const uint8_t custom_count,
++        const uint16_t* masks,
++        const uint32_t* words /* [2][16] */)
++        : Message{ID::ZigbeeRxConfigure},
++          channel{channel},
++          custom_count{custom_count} {
++        for (size_t ti = 0; ti < 2; ++ti) {
++            mask[ti] = masks ? masks[ti] : 0;
++            for (size_t i = 0; i < 16; ++i) {
++                word[ti][i] = words ? words[ti * 16 + i] : 0;
++            }
++        }
++    }
++
++    uint8_t channel;
++    uint8_t custom_count;
++    uint16_t mask[2];
++    uint32_t word[2][16];
++};
++
++/* u64 timestamp (us of baseband stream), channel, PSDU incl. 2-byte FCS. */
++struct ZigbeeFrameMessage : public Message {
++    ZigbeeFrameMessage()
++        : Message{ID::ZigbeeFrame} {
++    }
++
++    uint64_t timestamp_us;
++    uint8_t channel;
++    uint8_t length;
++    uint8_t crc_ok;
++    uint8_t quality;
++    int16_t cfo_khz;
++    uint8_t data[128];
++};
+ #endif /*__MESSAGE_H__*/

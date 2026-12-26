@@ -1,0 +1,19 @@
+diff --git a/firmware/application/external/external.cmake b/firmware/application/external/external.cmake
+index a4c7cb9..71c9578 100644
+--- a/firmware/application/external/external.cmake
++++ b/firmware/application/external/external.cmake
+@@ -525,10 +525,14 @@ set(EXTCPPSRC
+ 	external/lrpt_rx/main.cpp
+ 	external/lrpt_rx/ui_lrpt_rx.cpp
+ 	external/lrpt_rx/lrpt_decoder.cpp
++	#zigbee_rx
++	external/zigbee_rx/main.cpp
++	external/zigbee_rx/ui_zigbee_rx.cpp
+ 	external/lrpt_rx/lrpt_deinterleaver.cpp
+ )
+ 
+ set(EXTAPPLIST
++	zigbee_rx
+ 	afsk_rx
+ 	calculator
+ 	font_viewer

@@ -1,0 +1,21 @@
+diff --git a/firmware/application/baseband_api.cpp b/firmware/application/baseband_api.cpp
+index e2616a3..da7a0b1 100644
+--- a/firmware/application/baseband_api.cpp
++++ b/firmware/application/baseband_api.cpp
+@@ -216,6 +216,16 @@ void set_nrf(const uint32_t baudrate, const uint32_t word_length, const uint32_t
+     send_message(&message);
+ }
+ 
++void set_zigbee_rx(const uint8_t channel, const uint8_t custom_count, const uint16_t* masks, const uint32_t* words) {
++    const ZigbeeRxConfigureMessage message{
++        channel,
++        custom_count,
++        masks,
++        words};
++    send_message(&message);
++}
++
++
+ void set_fsk(const uint8_t samplesPerSymbol, const uint32_t syncWord, const uint8_t syncWordLength, const uint32_t preamble, const uint8_t preambleLength, uint16_t numDataBytes) {
+     const FSKRxConfigureMessage message{
+         samplesPerSymbol,
