@@ -20,6 +20,7 @@
  */
 
 #include "proc_zigbee_rx.hpp"
+#include "zigbee_tables.hpp"
 
 #include "portapack_shared_memory.hpp"
 #include "event_m4.hpp"
@@ -50,6 +51,7 @@ constexpr uint32_t chips_word(const char* const s) {
 }
 }  // namespace
 
+
 /* IEEE 802.15.4 chip sequences, symbols 0..15 (bit j = chip j). */
 constexpr uint32_t kStdWords[16] = {
     chips_word("11011001110000110101001000101110"),
@@ -70,12 +72,29 @@ constexpr uint32_t kStdWords[16] = {
     chips_word("11001001011000000111011110111000"),
 };
 
+
 ZigbeeRxProcessor::ZigbeeRxProcessor() {
     /* the standard template set is always active */
     set_valid_[0] = 0xFFFF;
     set_cnt_[0] = 16;
     for (uint8_t t = 0; t < 16; ++t) {
-        tmpl_[0][t] = kStdWords[t];
+        tmpl_[0][t] = chips_word(
+            t == 0 ? "11011001110000110101001000101110"
+            : t == 1   ? "11101101100111000011010100100010"
+            : t == 2   ? "00101110110110011100001101010010"
+            : t == 3   ? "00100010111011011001110000110101"
+            : t == 4   ? "01010010001011101101100111000011"
+            : t == 5   ? "00110101001000101110110110011100"
+            : t == 6   ? "11000011010100100010111011011001"
+            : t == 7   ? "10011100001101010010001011101101"
+            : t == 8   ? "10001100100101100000011101111011"
+            : t == 9   ? "10111000110010010110000001110111"
+            : t == 10  ? "01111011100011001001011000000111"
+            : t == 11  ? "01110111101110001100100101100000"
+            : t == 12  ? "00000111011110111000110010010110"
+            : t == 13  ? "01100000011101111011100011001001"
+            : t == 14  ? "10010110000001110111101110001100"
+                       : "11001001011000000111011110111000");
     }
 }
 
@@ -132,7 +151,6 @@ inline uint8_t popc16(const uint16_t v) {
 
 inline int32_t corr_argmax(
     const uint16_t valid_mask,
-    const uint32_t* tmpl,
     const int32_t* acc,
     uint8_t& sym_out) {
     int32_t best = -1;
@@ -214,8 +232,8 @@ bool feed_and_check(
 }
 
 void ZigbeeRxProcessor::on_message(const Message* const message) {
-    if (message->id == Message::ID::ZigbeeRxConfigure) {
-        const auto& cfg = *reinterpret_cast<const ZigbeeRxConfigureMessage*>(message);
+    if ((uint32_t)message->id == zigbee::kMessageId) {
+        const auto& cfg = *reinterpret_cast<const zigbee::ZigbeeRxConfigureMessage*>(message);
         channel_ = cfg.channel;
         for (uint8_t t = 0; t < 2; ++t) {
             const uint8_t set = 1 + t;
@@ -234,6 +252,8 @@ void ZigbeeRxProcessor::execute(const buffer_c8_t& buffer) {
     uint8_t prev_i = prev_i_;
     uint8_t prev_q = prev_q_;
 
+    ++bufs_since_status_;
+
     for (size_t k = 0; k < n; ++k) {
         const int32_t ii = src[2 * k];
         const int32_t qq = src[2 * k + 1];
@@ -241,6 +261,8 @@ void ZigbeeRxProcessor::execute(const buffer_c8_t& buffer) {
 
         /* ---- envelope / burst edge ---- */
         const int32_t mg = ii * ii + qq * qq;
+        sum_mag2_ += (uint64_t)mg;
+        ++mag_count_;
         if (mg > (int32_t)env_pk_) {
             env_pk_ = (uint32_t)mg;
         }
@@ -271,8 +293,16 @@ void ZigbeeRxProcessor::execute(const buffer_c8_t& buffer) {
         }
         const int16_t dn1 = ring_[(head_ + kRingMask - 1) & kRingMask];
         const int16_t dn2 = ring_[(head_ + kRingMask - 2) & kRingMask];
-        const int32_t sc = ph_f_ ? ((((int32_t)dn2 + 2 * dn1 + d) >> 2) - bias_)
-                                 : ((int32_t)dn1 + d - 2 * bias_);
+        int32_t sc = ph_f_ ? ((((int32_t)dn2 + 2 * dn1 + d) >> 2) - bias_)
+                           : ((int32_t)dn1 + d - 2 * bias_);
+        /* defensive clamp: bias_ from a bogus calibration (e.g. on a Wi-Fi
+         * burst) could push sc far beyond int16 range; keep the correlator
+         * input bounded so acc_ can never reach int32 saturation */
+        if (sc > 8192) {
+            sc = 8192;
+        } else if (sc < -8192) {
+            sc = -8192;
+        }
         const uint32_t c = (N - 1u - ph_s_ - ph_f_) >> 1;
 
         if (pipe_state_ == kSeedIdle) {
@@ -324,16 +354,63 @@ void ZigbeeRxProcessor::execute(const buffer_c8_t& buffer) {
                 const uint32_t tw = tmpl_[set][t];
                 acc_[set][t] += ((int32_t)(tw >> 31 & 1) * 2 - 1) * sc -
                                 ((int32_t)(tw & 1) * 2 - 1) * scx;
+                /* threshold recompute: if this accumulator drifted beyond the
+                 * physical correlation range (~206000), rebuild it from the
+                 * ring - kills any enter/exit pairing drift immediately */
+                int32_t av = acc_[set][t];
+                if (av < 0) {
+                    av = -av;
+                }
+                if (av > 200000) {
+                    int32_t a = 0;
+                    for (uint8_t j = 0; j < 32; ++j) {
+                        const int16_t sv = sc_[(uint8_t)((c - 31u + j) & 31u)];
+                        a += (tw >> j & 1) ? sv : -sv;
+                    }
+                    acc_[set][t] = a;
+                }
             }
         }
         for (uint8_t set = 0; set < kSets; ++set) {
             decision(set, N);
+        }
+        /* every 64 chips (~128 us) recompute acc_ from the ring AFTER the
+         * decisions: restores the exact window sum and cancels any
+         * enter/exit pairing drift across calibration/grid changes */
+        if ((c & 63u) == 63u) {
+            for (uint8_t set = 0; set < kSets; ++set) {
+                for (uint8_t t = 0; t < 16; ++t) {
+                    if (!((set_valid_[set] >> t) & 1)) {
+                        continue;
+                    }
+                    const uint32_t tw = tmpl_[set][t];
+                    int32_t a = 0;
+                    for (uint8_t j = 0; j < 32; ++j) {
+                        const int16_t sv = sc_[(uint8_t)((c - 31u + j) & 31u)];
+                        a += (tw >> j & 1) ? sv : -sv;
+                    }
+                    acc_[set][t] = a;
+                }
+            }
         }
     }
 
     prev_i_ = prev_i;
     prev_q_ = prev_q;
     sample_idx_ += n;
+
+    samples_since_status_ += n;
+    if (samples_since_status_ >= kStatusIntervalSamples) {
+        push_status();
+        samples_since_status_ = 0;
+        bufs_since_status_ = 0;
+        sum_mag2_ = 0;
+        mag_count_ = 0;
+        peak_corr_ = 0;
+        for (uint32_t& h : hist_) {
+            h = 0;
+        }
+    }
 
     if (calib_wait_ && --calib_wait_ == 0) {
         do_calib();
@@ -348,8 +425,24 @@ void ZigbeeRxProcessor::decision(const uint8_t set, const uint32_t now_n) {
         return;
     }
     uint8_t bi = 0;
-    const int32_t best = corr_argmax(set_valid_[set], tmpl_[set], acc_[set], bi);
+    int32_t best = corr_argmax(set_valid_[set], acc_[set], bi);
+    /* -INT32_MIN negation is UB and would feed garbage downstream */
+    if (best == (int32_t)0x80000000u) {
+        best = (int32_t)0x7FFFFFFFu;
+    }
+    if (best > (int32_t)(1u << 20)) {
+        best = (int32_t)(1u << 20); /* clamp: real peaks are <= ~206000 */
+    }
     const uint8_t qua = qual_u8(best);
+
+    /* telemetry: peak correlation and noise-floor histogram */
+    if ((uint32_t)best > peak_corr_) {
+        peak_corr_ = (uint32_t)best;
+    }
+    const uint32_t hbin = (uint32_t)best >> 11;
+    if (hbin < 64) {
+        ++hist_[hbin];
+    }
 
     const bool was_collecting = collecting_;
     uint8_t len = 0;
@@ -389,7 +482,7 @@ void ZigbeeRxProcessor::collect_symbol(const uint8_t sym, const uint8_t qua) {
 
 void ZigbeeRxProcessor::finish_frame(const bool crc_ok) {
     collecting_ = false;
-    ZigbeeFrameMessage msg{};
+    zigbee::ZigbeeFrameMessage msg{};
     msg.timestamp_us = col_t0_;
     msg.channel = channel_;
     msg.length = col_len_;
@@ -397,6 +490,85 @@ void ZigbeeRxProcessor::finish_frame(const bool crc_ok) {
     msg.quality = (uint8_t)(col_qsum_ / (2u * col_len_));
     msg.cfo_khz = (int16_t)(((int32_t)bias_ * 155 + 500) / 1000);
     memcpy(msg.data, frame_buf_, col_len_);
+    shared_memory.application_queue.push(msg);
+}
+
+/* integer sqrt, no division (safe for the -Os baseband build) */
+static uint32_t isqrt32(uint32_t num) {
+    uint32_t res = 0;
+    uint32_t bit = 1u << 30;
+    while (bit > num) {
+        bit >>= 2;
+    }
+    while (bit) {
+        if (num >= res + bit) {
+            num -= res + bit;
+            res = (res >> 1) + bit;
+        } else {
+            res >>= 1;
+        }
+        bit >>= 2;
+    }
+    return res;
+}
+
+void ZigbeeRxProcessor::push_status() {
+    zigbee::ZigbeeFrameMessage msg{};
+    msg.timestamp_us = sample_idx_;
+    msg.channel = channel_;
+    msg.length = zigbee::kStatusLength;
+    msg.crc_ok = 1;
+
+    const uint32_t magic = zigbee::kStatusMagic;
+    msg.data[0] = (uint8_t)magic;
+    msg.data[1] = (uint8_t)(magic >> 8);
+    msg.data[2] = (uint8_t)(magic >> 16);
+    msg.data[3] = (uint8_t)(magic >> 24);
+
+    const uint32_t bufs = bufs_since_status_;
+    msg.data[4] = (uint8_t)bufs;
+    msg.data[5] = (uint8_t)(bufs >> 8);
+    msg.data[6] = (uint8_t)(bufs >> 16);
+    msg.data[7] = (uint8_t)(bufs >> 24);
+
+    const uint32_t peak = peak_corr_;
+    msg.data[8] = (uint8_t)peak;
+    msg.data[9] = (uint8_t)(peak >> 8);
+    msg.data[10] = (uint8_t)(peak >> 16);
+    msg.data[11] = (uint8_t)(peak >> 24);
+    /* table status: did the embedded custom tables actually register? */
+    msg.data[16] = zigbee_tables::kCustomCount;
+    msg.data[17] = set_cnt_[1];
+    msg.data[18] = set_cnt_[2];
+    msg.data[19] = (uint8_t)pipe_state_;
+
+    /* noise floor = median bin of the |best corr| histogram (bin value = b<<11) */
+    uint32_t total = 0;
+    for (const uint32_t h : hist_) {
+        total += h;
+    }
+    uint16_t noise = 0;
+    if (total) {
+        uint32_t acc = 0;
+        for (uint8_t b = 0; b < 64; ++b) {
+            acc += hist_[b];
+            if (acc * 2 >= total) {
+                noise = (uint16_t)(b << 11);
+                break;
+            }
+        }
+    }
+    msg.data[12] = (uint8_t)noise;
+    msg.data[13] = (uint8_t)(noise >> 8);
+
+    /* mean sample amplitude proxy = isqrt(mean I^2+Q^2) */
+    uint32_t amp = 0;
+    if (mag_count_) {
+        amp = isqrt32((uint32_t)(sum_mag2_ / mag_count_));
+    }
+    msg.data[14] = (uint8_t)amp;
+    msg.data[15] = (uint8_t)(amp >> 8);
+
     shared_memory.application_queue.push(msg);
 }
 
@@ -468,7 +640,7 @@ void ZigbeeRxProcessor::scan_phase(const uint8_t s, const uint8_t f, ScanCand ou
                 continue;
             }
             uint8_t bi = 0;
-            const int32_t best = corr_argmax(set_valid_[set], tmpl_[set], s_acc_[set], bi);
+            const int32_t best = corr_argmax(set_valid_[set], s_acc_[set], bi);
             const uint8_t qua = qual_u8(best);
             uint8_t len = 0;
             int16_t score = 0;
@@ -547,6 +719,13 @@ void ZigbeeRxProcessor::do_calib() {
         sum += snap_[b0 + j];
     }
     bias_ = (int16_t)(sum >> 9);
+    /* a calibration on pure noise/burst garbage must not shift the
+     * correlator input into int16 overflow territory */
+    if (bias_ > 4096) {
+        bias_ = 4096;
+    } else if (bias_ < -4096) {
+        bias_ = -4096;
+    }
 
     snap_chip0_ = (N0 - 1u - ph_f_) >> 1;
 

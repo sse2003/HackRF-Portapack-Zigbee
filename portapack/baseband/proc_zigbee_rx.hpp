@@ -28,6 +28,7 @@
 #include "baseband_processor.hpp"
 #include "baseband_thread.hpp"
 #include "message.hpp"
+#include "zigbee_messages.hpp"
 
 /*
  * IEEE 802.15.4 (Zigbee, 2.4 GHz OQPSK/MSK) receiver, 4 MSPS IQ.
@@ -109,6 +110,15 @@ class ZigbeeRxProcessor : public BasebandProcessor {
     uint32_t snap_chip0_{0};
     uint8_t channel_{11};
 
+    /* --- telemetry (status every ~500 ms) ----------------------------------- */
+    static constexpr uint64_t kStatusIntervalSamples = 2000000; /* ~500 ms @4 MSPS */
+    uint64_t samples_since_status_{0};
+    uint32_t bufs_since_status_{0};
+    uint64_t sum_mag2_{0};      /* sum of I^2+Q^2 in the window */
+    uint32_t mag_count_{0};     /* samples in the window */
+    uint32_t peak_corr_{0};     /* max |best correlation| in the window */
+    uint32_t hist_[64]{};       /* |best correlation| histogram for median */
+
     /* --- scratch for scan1 (avoids large stack frames) ---------------------- */
     int32_t s_acc_[kSets][16]{};
     int16_t s_sc_[32]{};
@@ -123,6 +133,7 @@ class ZigbeeRxProcessor : public BasebandProcessor {
     void decision(const uint8_t set, const uint32_t now_n);
     void collect_symbol(const uint8_t sym, const uint8_t qua);
     void finish_frame(const bool crc_ok);
+    void push_status();
     void do_calib();
     void scan_phase(const uint8_t s, const uint8_t f, ScanCand out[kSets]);
     int16_t snap_sc(const int32_t w, const uint8_t s, const uint8_t f, const int16_t bias) const;

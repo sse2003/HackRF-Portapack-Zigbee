@@ -1,195 +1,123 @@
 /*
  * Copyright (C) 2026 Zigbee RX external app authors
  *
- * Self-contained libc/libgcc shims for the Zigbee RX external app.
+ * Self-contained libstdc++ shims for the Zigbee RX external app (M0 side).
  *
- * The external app section only captures input sections whose names match
- * "*ui*external_app*zigbee_rx*" (see the generated external.ld), and the
- * loader relocates/copies only the resulting .external_app_zigbee_rx section.
- * Anything the app references from the main .text (libc/libgcc archive
- * members, weak template instantiations) would be called at THIS build's
- * flash addresses, which differ from the flashed (stock) firmware - causing
- * wild jumps on the device. Therefore every libc/libgcc symbol this app
- * needs is implemented HERE and pinned into the app section via section
- * attributes matching the capture pattern.
+ * The app section is linked into SRAM by the .ppma loader, while libstdc++/
+ * newlib symbols normally resolve into ARCHIVE members placed in the flash
+ * .text of the BUILD - those addresses differ from the flashed (stock)
+ * firmware, causing wild jumps. Therefore every archive symbol this app
+ * references is re-implemented HERE, pinned into the app section via
+ * section attributes matching the external.ld capture pattern
+ * "*ui*external_app*zigbee_rx*". Strong definitions in the app section
+ * redirect our calls to SRAM-resident code that the loader has installed.
+ *
+ * NOTE: these overrides must NOT be linked into any self-contained firmware
+ * build (they would replace the official libstdc++ members project-wide).
  */
 
 #include <stddef.h>
 #include <stdint.h>
 #include <ch.h>
 
-#define ZB_SECTION __attribute__((section(".text._ZN2ui16external_app8zigbee_rx10libc_shimEv")))
+#define ZB_SECTION __attribute__((section(".text._ZN2ui16external_app8zigbee_rx9std_shimEv")))
 #define ZB_USED __attribute__((used))
 
-/* ---------------- string ---------------- */
+/* ---------------------------------------------------------------- std::list */
 
+namespace std {
+namespace __detail {
+
+struct _List_node_base {
+    _List_node_base* _M_next;
+    _List_node_base* _M_prev;
+
+    static void swap(_List_node_base& __x, _List_node_base& __y) noexcept;
+    void _M_transfer(_List_node_base* const __first,
+                     _List_node_base* const __last) noexcept;
+    void _M_hook(_List_node_base* const __position) noexcept;
+    void _M_unhook() noexcept;
+};
+
+}  // namespace __detail
+
+void __throw_bad_function_call();
+}  // namespace std
+
+/* _M_hook: insert this node before `position` */
 ZB_USED ZB_SECTION
-void* memcpy(void* dst, const void* src, size_t n) {
-    volatile uint8_t* d = (volatile uint8_t*)dst;
-    const volatile uint8_t* s = (const volatile uint8_t*)src;
-    while (n--) {
-        *d++ = *s++;
-    }
-    return dst;
+void std::__detail::_List_node_base::_M_hook(_List_node_base* const position) noexcept {
+    _M_next = position;
+    _M_prev = position->_M_prev;
+    position->_M_prev->_M_next = this;
+    position->_M_prev = this;
 }
 
+/* _M_unhook: unlink this node */
 ZB_USED ZB_SECTION
-void* memset(void* dst, int c, size_t n) {
-    volatile uint8_t* d = (volatile uint8_t*)dst;
-    while (n--) {
-        *d++ = (uint8_t)c;
-    }
-    return dst;
+void std::__detail::_List_node_base::_M_unhook() noexcept {
+    _List_node_base* const keep_next = _M_next;
+    _List_node_base* const keep_prev = _M_prev;
+    keep_prev->_M_next = keep_next;
+    keep_next->_M_prev = keep_prev;
 }
 
+/* std::function empty-call trap: this image never calls an empty function */
 ZB_USED ZB_SECTION
-void* memmove(void* dst, const void* src, size_t n) {
-    volatile uint8_t* d = (volatile uint8_t*)dst;
-    const volatile uint8_t* s = (const volatile uint8_t*)src;
-    if (d < s) {
-        while (n--) {
-            *d++ = *s++;
-        }
-    } else {
-        d += n;
-        s += n;
-        while (n--) {
-            *--d = *--s;
-        }
-    }
-    return dst;
+void std::__throw_bad_function_call() {
+    chSysHalt();
 }
 
-ZB_USED ZB_SECTION
-size_t strlen(const char* s) {
-    const char* p = s;
-    while (*p) {
-        ++p;
-    }
-    return (size_t)(p - s);
-}
+/* ---------------------------------------------------------------- std::string */
 
-ZB_USED ZB_SECTION
-int strcmp(const char* a, const char* b) {
-    while (*a && *a == *b) {
-        ++a;
-        ++b;
-    }
-    return (int)(uint8_t)*a - (int)(uint8_t)*b;
-}
+namespace std {
 
-ZB_USED ZB_SECTION
-int strncmp(const char* a, const char* b, size_t n) {
-    while (n && *a && *a == *b) {
-        --n;
-        ++a;
-        ++b;
-    }
-    return n ? ((int)(uint8_t)*a - (int)(uint8_t)*b) : 0;
-}
+template<typename _CharT, typename _Traits, typename _Alloc>
+class basic_string;
 
-ZB_USED ZB_SECTION
-char* strcpy(char* dst, const char* src) {
-    char* d = dst;
-    while ((*d++ = *src++)) {
-    }
-    return dst;
-}
+template<>
+void __cxx11::basic_string<char, char_traits<char>, allocator<char>>::_M_dispose();
 
-ZB_USED ZB_SECTION
-char* strncpy(char* dst, const char* src, size_t n) {
-    char* d = dst;
-    while (n && *src) {
-        *d++ = *src++;
-        --n;
-    }
-    while (n--) {
-        *d++ = 0;
-    }
-    return dst;
-}
+template<>
+void __cxx11::basic_string<char, char_traits<char>, allocator<char>>::_M_construct<unsigned int>(
+    unsigned int n, const char& c);
 
-/* ---------------- division helpers (libgcc) ---------------- */
+template<>
+__cxx11::basic_string<char, char_traits<char>, allocator<char>>::basic_string(
+    __cxx11::basic_string<char, char_traits<char>, allocator<char>>&& other);
 
-ZB_USED ZB_SECTION
-uint32_t __aeabi_uidiv(uint32_t num, uint32_t den) {
-    uint32_t q = 0;
-    if (den == 0) {
-        return 0;
-    }
-    while (num >= den) {
-        uint32_t bit = 1;
-        uint32_t shifted = den;
-        while (num >= (shifted << 1) && (shifted << 1) >= shifted) {
-            shifted <<= 1;
-            bit <<= 1;
-        }
-        num -= shifted;
-        q += bit;
-    }
-    return q;
-}
+template<>
+__cxx11::basic_string<char, char_traits<char>, allocator<char>>&
+__cxx11::basic_string<char, char_traits<char>, allocator<char>>::operator=(
+    __cxx11::basic_string<char, char_traits<char>, allocator<char>>&& other);
 
-/* AAPCS two-result routine: quotient in r0, remainder in r1 = u64 return. */
-ZB_USED ZB_SECTION
-uint64_t __aeabi_uidivmod(uint32_t num, uint32_t den) {
-    uint32_t r = num;
-    uint32_t q = 0;
-    if (den == 0) {
-        return 0;
-    }
-    while (r >= den) {
-        uint32_t bit = 1;
-        uint32_t shifted = den;
-        while (r >= (shifted << 1) && (shifted << 1) >= shifted) {
-            shifted <<= 1;
-            bit <<= 1;
-        }
-        r -= shifted;
-        q += bit;
-    }
-    return (uint64_t)q | ((uint64_t)r << 32);
-}
+template<>
+void __cxx11::basic_string<char, char_traits<char>, allocator<char>>::push_back(char c);
 
-ZB_USED ZB_SECTION
-int32_t __aeabi_idiv(int32_t num, int32_t den) {
-    if (den == 0) {
-        return 0;
-    }
-    const bool neg = (num < 0) != (den < 0);
-    uint32_t un = (num < 0) ? (uint32_t)(-num) : (uint32_t)num;
-    uint32_t ud = (den < 0) ? (uint32_t)(-den) : (uint32_t)den;
-    uint32_t q = __aeabi_uidiv(un, ud);
-    return neg ? -(int32_t)q : (int32_t)q;
-}
+template<>
+void __cxx11::basic_string<char, char_traits<char>, allocator<char>>::resize(
+    unsigned int n, char c);
 
-ZB_USED ZB_SECTION
-uint64_t __aeabi_idivmod(int32_t num, int32_t den) {
-    if (den == 0) {
-        return (uint64_t)(uint32_t)num;
-    }
-    const bool neg = (num < 0) != (den < 0);
-    uint32_t un = (num < 0) ? (uint32_t)(-num) : (uint32_t)num;
-    uint32_t ud = (den < 0) ? (uint32_t)(-den) : (uint32_t)den;
-    uint32_t q = __aeabi_uidiv(un, ud);
-    uint32_t rem = un - q * ud;
-    const int32_t sq = neg ? -(int32_t)q : (int32_t)q;
-    const int32_t sr = (num < 0) ? -(int32_t)rem : (int32_t)rem;
-    return (uint64_t)(uint32_t)sq | ((uint64_t)(uint32_t)sr << 32);
-}
+template<>
+__cxx11::basic_string<char, char_traits<char>, allocator<char>>&
+__cxx11::basic_string<char, char_traits<char>, allocator<char>>::insert(
+    unsigned int pos, const char* s);
 
-/* ---------------- newlib reentrancy (Debian newlib pulls these) ---------------- */
+template<>
+__cxx11::basic_string<char, char_traits<char>, allocator<char>>&
+__cxx11::basic_string<char, char_traits<char>, allocator<char>>::operator+=(
+    const __cxx11::basic_string<char, char_traits<char>, allocator<char>>& other);
 
-ZB_USED ZB_SECTION
-void* _sbrk_r(void* reent, int incr) {
-    (void)reent;
-    (void)incr;
-    return (void*)0; /* this image must not use the C heap */
-}
+template<>
+__cxx11::basic_string<char, char_traits<char>, allocator<char>>&
+__cxx11::basic_string<char, char_traits<char>, allocator<char>>::append(const char* s);
 
-ZB_USED ZB_SECTION
-void _exit(int code) {
-    (void)code;
-    while (1) {
-    }
-}
+template<>
+__cxx11::basic_string<char, char_traits<char>, allocator<char>>&
+__cxx11::basic_string<char, char_traits<char>, allocator<char>>::operator+=(const char* s);
+
+template<>
+__cxx11::basic_string<char, char_traits<char>, allocator<char>>::basic_string(
+    const __cxx11::basic_string<char, char_traits<char>, allocator<char>>& other);
+
+}  // namespace std

@@ -23,6 +23,7 @@
 #include "ui_zigbee_rx.hpp"
 #include "ui_navigation.hpp"
 #include "external_app.hpp"
+#include "zigbee_messages.hpp"
 
 namespace ui::external_app::zigbee_rx {
 void initialize_app(ui::NavigationView& nav) {
@@ -78,7 +79,7 @@ __attribute__((section(".external_app.app_zigbee_rx.application_information"), u
     /*.menu_location = */ app_location_t::RX,
     /*.desired_menu_position = */ -1,
 
-    /*.m4_app_tag = portapack::spi_flash::image_tag_zigbee_rx */ {'P', 'Z', 'B', 'X'},
+    /*.m4_app_tag = */ {'P', 'Z', 'B', 'X'},  // brace-init: constexpr ctor -> values baked into the binary
     /*.m4_app_offset = */ 0x00000000,  // will be filled at compile time
 };
 }

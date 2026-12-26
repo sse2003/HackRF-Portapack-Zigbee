@@ -23,6 +23,10 @@
 
 #include "rtc_time.hpp"
 #include "baseband_api.hpp"
+#include "portapack_shared_memory.hpp"
+#include "lpc43xx_cpp.hpp"
+
+#include <ch.h>
 
 using namespace portapack;
 
@@ -42,7 +46,7 @@ void ZigbeeRxView::focus() {
 
 ZigbeeRxView::ZigbeeRxView(NavigationView& nav)
     : nav_{nav} {
-    baseband::run_image(portapack::spi_flash::image_tag_zigbee_rx);
+    baseband::run_image(zigbee::kM4Tag);
 
     add_children({
         &field_rf_amp,
@@ -52,6 +56,7 @@ ZigbeeRxView::ZigbeeRxView(NavigationView& nav)
         &text_ch_label,
         &field_channel,
         &text_stats,
+        &text_status,
         &frame_view,
         &button_clear,
     });
@@ -61,7 +66,7 @@ ZigbeeRxView::ZigbeeRxView(NavigationView& nav)
     }
     field_channel.set_by_value(channel_);
 
-    frame_view.set_parent_rect({0, 2 * 16, screen_width, UI_POS_HEIGHT_REMAINING(2) - 26});
+    frame_view.set_parent_rect({0, 3 * 16, screen_width, UI_POS_HEIGHT_REMAINING(2) - 26 - 16});
 
     field_channel.on_change = [this](size_t, int32_t v) {
         channel_ = (uint8_t)v;
@@ -89,7 +94,7 @@ ZigbeeRxView::ZigbeeRxView(NavigationView& nav)
         entries_.clear();
         ok_cnt_ = 0;
         bad_cnt_ = 0;
-        text_stats.set("OK:0 BAD:0");
+        text_stats.set(kStatsFmtOk + std::string(1, '0') + kStatsFmtBad + std::string(1, '0'));
         frame_view.set_dirty();
     };
 
@@ -97,22 +102,39 @@ ZigbeeRxView::ZigbeeRxView(NavigationView& nav)
     receiver_model.enable();
 }
 
+/* Local configuration message: uses the stock M0->M4 mailbox mechanism
+ * directly (shared_memory.baseband_message + M0APPTXEVENT interrupt), so no
+ * firmware-side helper function is required - keeps the app stock-compat.
+ * The M4 EventDispatcher routes any non-Shutdown id to the active
+ * processor's on_message(), where our id is recognized. */
 void ZigbeeRxView::send_config() {
-    baseband::set_zigbee_rx(
+    zigbee::ZigbeeRxConfigureMessage message{
         channel_,
         zigbee_tables::kCustomCount,
         zigbee_tables::kMasks,
-        &zigbee_tables::kWords[0][0]);
+        &zigbee_tables::kWords[0][0]};
+
+    shared_memory.baseband_message = &message;
+    creg::m0apptxevent::assert_event();
+
+    /* wait for the M4 to copy the message (matches firmware send_message) */
+    for (unsigned count = 1000; count && shared_memory.baseband_message; --count) {
+        chThdSleepMilliseconds(1);
+    }
 }
 
-void ZigbeeRxView::on_frame(const ZigbeeFrameMessage* const msg) {
+void ZigbeeRxView::on_frame(const zigbee::ZigbeeFrameMessage* const msg) {
+    if (msg->length == zigbee::kStatusLength) {
+        on_status(msg);
+        return;
+    }
     if (msg->crc_ok) {
         ++ok_cnt_;
     } else {
         ++bad_cnt_;
     }
-    text_stats.set("OK:" + to_string_dec_uint(ok_cnt_) +
-                   " BAD:" + to_string_dec_uint(bad_cnt_));
+    text_stats.set(kStatsFmtOk + to_string_dec_uint(ok_cnt_) +
+                   kStatsFmtBad + to_string_dec_uint(bad_cnt_));
 
     entries_.emplace_front();
     entries_.front() = ZigbeeFrameEntry{};
@@ -138,6 +160,33 @@ void ZigbeeRxView::on_frame(const ZigbeeFrameMessage* const msg) {
     frame_view.set_dirty();
 }
 
+void ZigbeeRxView::on_status(const zigbee::ZigbeeFrameMessage* const msg) {
+    const uint32_t magic = (uint32_t)msg->data[0] |
+                           ((uint32_t)msg->data[1] << 8) |
+                           ((uint32_t)msg->data[2] << 16) |
+                           ((uint32_t)msg->data[3] << 24);
+    if (magic != zigbee::kStatusMagic) {
+        return;
+    }
+    const uint32_t bufs = (uint32_t)msg->data[4] |
+                          ((uint32_t)msg->data[5] << 8) |
+                          ((uint32_t)msg->data[6] << 16) |
+                          ((uint32_t)msg->data[7] << 24);
+    const uint32_t peak = (uint32_t)msg->data[8] |
+                          ((uint32_t)msg->data[9] << 8) |
+                          ((uint32_t)msg->data[10] << 16) |
+                          ((uint32_t)msg->data[11] << 24);
+    const uint16_t noise = (uint16_t)msg->data[12] | ((uint16_t)msg->data[13] << 8);
+
+    std::string line = "B";
+    line += to_string_dec_uint(bufs);
+    line += " N";
+    line += to_string_dec_uint(noise);
+    line += " P";
+    line += to_string_dec_uint(peak);
+    text_status.set(line);
+}
+
 ZigbeeRxView::~ZigbeeRxView() {
     receiver_model.disable();
     baseband::shutdown();
@@ -155,19 +204,20 @@ void RecentEntriesTable<ui::external_app::zigbee_rx::ZigbeeFrameEntries>::draw(
     const Style& style,
     ui::RecentEntriesColumns&) {
     std::string line{entry.time_str};
-    line += " ";
+    line += ' ';
     line += to_string_dec_uint(entry.channel, 2, ' ');
-    line += " ";
+    line += ' ';
     line += to_string_dec_uint(entry.length, 3, ' ');
-    line += " ";
-    line += entry.crc_ok ? "OK " : "BAD";
-    line += " ";
+    line += ' ';
+    line += entry.crc_ok ? ui::external_app::zigbee_rx::kDrawOk
+                         : ui::external_app::zigbee_rx::kDrawBad;
+    line += ' ';
     for (uint8_t i = 0; i < sizeof(entry.hex); ++i) {
         if (i >= entry.length) {
             break;
         }
         if (i) {
-            line += " ";
+            line += ' ';
         }
         line += to_string_hex(entry.hex[i], 2);
     }

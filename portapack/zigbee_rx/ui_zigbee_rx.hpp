@@ -31,10 +31,22 @@
 #include "recent_entries.hpp"
 #include "string_format.hpp"
 #include "message.hpp"
+#include "zigbee_messages.hpp"
 
 #include "zigbee_tables.hpp"
 
 namespace ui::external_app::zigbee_rx {
+
+/* String constants pinned into the app section: reading them through the
+ * stock firmware's flash .rodata would yield garbage (different layout). */
+#define ZB_RODATA __attribute__((section(".rodata._ZN2ui16external_app8zigbee_rx10stringsEv")))
+ZB_RODATA static const char kTitleStr[] = "Zigbee RX";
+ZB_RODATA static const char kStatsFmtOk[] = "OK:";
+ZB_RODATA static const char kStatsFmtBad[] = " BAD:";
+ZB_RODATA static const char kChLabel[] = "CH:";
+ZB_RODATA static const char kClearStr[] = "Clear";
+ZB_RODATA static const char kDrawOk[] = "OK ";
+ZB_RODATA static const char kDrawBad[] = "BAD";
 
 struct ZigbeeFrameEntry {
     using Key = uint32_t;
@@ -60,7 +72,7 @@ class ZigbeeRxView : public View {
 
     void focus() override;
 
-    std::string title() const override { return "Zigbee RX"; };
+    std::string title() const override { return kTitleStr; };
 
     ZigbeeRxView(const ZigbeeRxView&) = delete;
     ZigbeeRxView(ZigbeeRxView&&) = delete;
@@ -68,7 +80,8 @@ class ZigbeeRxView : public View {
     ZigbeeRxView& operator=(ZigbeeRxView&&) = delete;
 
    private:
-    void on_frame(const ZigbeeFrameMessage* const msg);
+    void on_frame(const zigbee::ZigbeeFrameMessage* const msg);
+    void on_status(const zigbee::ZigbeeFrameMessage* const msg);
     void send_config();
 
     NavigationView& nav_;
@@ -98,7 +111,7 @@ class ZigbeeRxView : public View {
 
     Text text_ch_label{
         {UI_POS_X(0), UI_POS_Y(1), 3 * 8, 16},
-        "CH:"};
+        kChLabel};
     OptionsField field_channel{
         {UI_POS_X(3), UI_POS_Y(1)},
         3,
@@ -106,6 +119,11 @@ class ZigbeeRxView : public View {
     Text text_stats{
         {UI_POS_X(8), UI_POS_Y(1), UI_POS_WIDTH_REMAINING(8), 16},
         "OK:0 BAD:0"};
+
+    /* live baseband telemetry (buffers / noise floor / despreader peak) */
+    Text text_status{
+        {UI_POS_X(0), UI_POS_Y(2), UI_POS_WIDTH(30), 16},
+        "B0 N0 P0"};
 
     RecentEntriesColumns frame_columns{{
         {"Time", 5},
@@ -119,12 +137,12 @@ class ZigbeeRxView : public View {
 
     Button button_clear{
         {UI_POS_X(0), screen_height - 24, UI_POS_WIDTH(6), 24},
-        "Clear"};
+        kClearStr};
 
     MessageHandlerRegistration message_handler_frame{
-        Message::ID::ZigbeeFrame,
+        static_cast<Message::ID>(zigbee::kMessageId),
         [this](Message* const p) {
-            const auto message = static_cast<const ZigbeeFrameMessage*>(p);
+            const auto message = static_cast<const zigbee::ZigbeeFrameMessage*>(p);
             this->on_frame(message);
         }};
 };
