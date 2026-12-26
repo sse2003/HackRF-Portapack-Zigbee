@@ -75,11 +75,14 @@ def main():
     print('  + external/zigbee_rx/ sources copied')
 
     bb_dst = os.path.join(fw, 'firmware', 'baseband')
-    for name in ('proc_zigbee_rx.hpp', 'proc_zigbee_rx.cpp', 'zigbee_messages.hpp'):
+    for name in ('proc_zigbee_rx.hpp', 'proc_zigbee_rx.cpp'):
         s = os.path.join(src, 'baseband', name)
         if not os.path.isfile(s):
             die('missing baseband source %s' % s)
         write(os.path.join(bb_dst, name), read(s))
+    # the shared message header lives once in zigbee_rx/ and feeds both sides
+    write(os.path.join(bb_dst, 'zigbee_messages.hpp'),
+          read(os.path.join(src, 'zigbee_rx', 'zigbee_messages.hpp')))
     print('  + baseband/proc_zigbee_rx.{hpp,cpp} + zigbee_messages.hpp copied')
 
     # ---- 2. baseband/CMakeLists.txt: DeclareTargets(PZBX zigbee_rx) ----------

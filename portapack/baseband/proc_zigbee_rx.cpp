@@ -235,6 +235,7 @@ void ZigbeeRxProcessor::on_message(const Message* const message) {
         const auto& cfg = *reinterpret_cast<const zigbee::ZigbeeRxConfigureMessage*>(message);
         channel_ = cfg.channel;
         custom_count_ = cfg.custom_count;
+        mode_ = cfg.mode;
         for (uint8_t t = 0; t < 2; ++t) {
             const uint8_t set = 1 + t;
             set_valid_[set] = cfg.mask[t];
@@ -332,7 +333,7 @@ void ZigbeeRxProcessor::execute(const buffer_c8_t& buffer) {
                 }
                 pipe_state_ = kRun;
                 for (uint8_t set = 0; set < kSets; ++set) {
-                    decision(set, N);
+                    decision(set, N, seed_target_);
                 }
             }
             continue;
@@ -372,7 +373,7 @@ void ZigbeeRxProcessor::execute(const buffer_c8_t& buffer) {
             }
         }
         for (uint8_t set = 0; set < kSets; ++set) {
-            decision(set, N);
+            decision(set, N, c);
         }
         /* every 64 chips (~128 us) recompute acc_ from the ring AFTER the
          * decisions: restores the exact window sum and cancels any
@@ -420,8 +421,21 @@ void ZigbeeRxProcessor::execute(const buffer_c8_t& buffer) {
 /* Argmax decision of one template set + sync detection + frame collection.
  * The 12 decision windows are ordinal: the collector just consumes the
  * stream after the sync match, so no window bookkeeping is needed here. */
-void ZigbeeRxProcessor::decision(const uint8_t set, const uint32_t now_n) {
+void ZigbeeRxProcessor::decision(
+    const uint8_t set,
+    const uint32_t now_n,
+    const uint32_t chip_c) {
     if (!set_cnt_[set]) {
+        return;
+    }
+    /* table routing (see zigbee::ZigbeeRxConfigureMessage::mode):
+     * auto   - custom tables take priority; the IEEE set is muted while
+     *          custom tables are loaded (devices with non-IEEE chip tables
+     *          otherwise lose their frames to standard-set noise matches) */
+    if (set == 0 && mode_ <= 1u && custom_count_ > 0u) {
+        return;
+    }
+    if (set > 0 && mode_ == 3u) {
         return;
     }
     uint8_t bi = 0;
@@ -434,6 +448,22 @@ void ZigbeeRxProcessor::decision(const uint8_t set, const uint32_t now_n) {
         best = (int32_t)(1u << 20); /* clamp: real peaks are <= ~206000 */
     }
     const uint8_t qua = qual_u8(best);
+
+    /* raw 32-chip sign word of this decision window: bit j = chip (c-31+j),
+     * '1' = sc > 0 - the same bit/chip convention as the templates. Kept for
+     * the table-learning capture path (see learn_hist_ / kLearnWords). */
+    uint32_t raw = 0;
+    for (uint8_t j = 0; j < 32; ++j) {
+        if (sc_[(uint8_t)((chip_c - 31u + j) & 31u)] > 0) {
+            raw |= (1u << j);
+        }
+    }
+    /* slide the 4-word header history: on the next sync match its slots
+     * [0..3] are exactly the SFD + length symbols (decision windows 8..11) */
+    learn_hist_[set][0] = learn_hist_[set][1];
+    learn_hist_[set][1] = learn_hist_[set][2];
+    learn_hist_[set][2] = learn_hist_[set][3];
+    learn_hist_[set][3] = raw;
 
     /* telemetry: peak correlation and noise-floor histogram */
     if ((uint32_t)best > peak_corr_) {
@@ -458,13 +488,28 @@ void ZigbeeRxProcessor::decision(const uint8_t set, const uint32_t now_n) {
         col_crc_ = 0;
         col_qsum_ = 0;
         col_t0_ = now_n >> 2;
+        /* arm the learning capture for Beacon Request frames (phy len 10) */
+        if (len == 10) {
+            for (uint8_t hh = 0; hh < 4; ++hh) {
+                learn_words_[hh] = learn_hist_[set][hh];
+            }
+            learn_cnt_ = 4;
+        } else {
+            learn_cnt_ = 0;
+        }
     }
     if (was_collecting && set == col_set_) {
-        collect_symbol(bi, qua);
+        collect_symbol(bi, qua, raw);
     }
 }
 
-void ZigbeeRxProcessor::collect_symbol(const uint8_t sym, const uint8_t qua) {
+void ZigbeeRxProcessor::collect_symbol(
+    const uint8_t sym,
+    const uint8_t qua,
+    const uint32_t raw_word) {
+    if (learn_cnt_ && learn_cnt_ < kLearnWords) {
+        learn_words_[learn_cnt_++] = raw_word;
+    }
     if (col_nib_ == 0) {
         col_nib_ = 1;
         col_nib_lo_ = (uint8_t)(sym & 0x0F);
@@ -490,6 +535,11 @@ void ZigbeeRxProcessor::finish_frame(const bool crc_ok) {
     msg.quality = (uint8_t)(col_qsum_ / (2u * col_len_));
     msg.cfo_khz = (int16_t)(((int32_t)bias_ * 155 + 500) / 1000);
     memcpy(msg.data, frame_buf_, col_len_);
+    if (!crc_ok && learn_cnt_ == kLearnWords) {
+        memcpy(msg.sym_words, learn_words_, sizeof(learn_words_));
+        msg.sym_count = kLearnWords;
+    }
+    learn_cnt_ = 0;
     shared_memory.application_queue.push(msg);
 }
 
@@ -541,6 +591,7 @@ void ZigbeeRxProcessor::push_status() {
     msg.data[17] = set_cnt_[1];
     msg.data[18] = set_cnt_[2];
     msg.data[19] = (uint8_t)pipe_state_;
+    msg.data[20] = mode_;
 
     /* noise floor = median bin of the |best corr| histogram (bin value = b<<11) */
     uint32_t total = 0;
@@ -739,6 +790,22 @@ void ZigbeeRxProcessor::do_calib() {
     col_crc_ = 0;
     col_qsum_ = 0;
     col_t0_ = (N0 + 2u * (uint32_t)p + ph_s_) >> 2;
+    /* arm the learning capture (header words come from the snapshot) */
+    if (L == 10) {
+        for (uint8_t hh = 0; hh < 4; ++hh) {
+            const uint32_t hw = (uint32_t)p + 8u + hh;
+            uint32_t rv = 0;
+            for (uint8_t j = 0; j < 32; ++j) {
+                if (snap_sc((int32_t)(hw + j), ph_s_, ph_f_, bias_) > 0) {
+                    rv |= (1u << j);
+                }
+            }
+            learn_words_[hh] = rv;
+        }
+        learn_cnt_ = 4;
+    } else {
+        learn_cnt_ = 0;
+    }
 
     uint8_t tail = (uint8_t)(2u * L);
     for (uint8_t k = 0; k < 2u * L; ++k) {
@@ -746,6 +813,12 @@ void ZigbeeRxProcessor::do_calib() {
         if (w + 31u > kMaxChip) {
             tail = k;
             break;
+        }
+        uint32_t raw = 0;
+        for (uint8_t j = 0; j < 32; ++j) {
+            if (snap_sc((int32_t)(w + j), ph_s_, ph_f_, bias_) > 0) {
+                raw |= (1u << j);
+            }
         }
         uint8_t bi = 0;
         int32_t best_c = -1;
@@ -767,7 +840,7 @@ void ZigbeeRxProcessor::do_calib() {
                 bi = t;
             }
         }
-        collect_symbol(bi, qual_u8(best_c));
+        collect_symbol(bi, qual_u8(best_c), raw);
     }
 
     if (!collecting_) {

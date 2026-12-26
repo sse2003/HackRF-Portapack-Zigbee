@@ -99,6 +99,17 @@ class ZigbeeRxProcessor : public BasebandProcessor {
     uint64_t col_t0_{0};
     uint8_t frame_buf_[kMaxFrameBytes]{};
 
+    /* --- table learning capture --------------------------------------------
+     * On a sync match with phy length 10 (Beacon Request: SFD2+LEN2+8 PSDU
+     * +4 FCS = 24 symbols) the raw 32-chip sign word of every symbol is
+     * captured and shipped to the M0 app on CRC failure. The M0 runs the
+     * Beacon-Request structure solver on it and pushes the rebuilt chip
+     * table back via ZigbeeRxConfigureMessage. */
+    static constexpr uint8_t kLearnWords = 24;
+    uint32_t learn_hist_[kSets][4]{}; /* last 4 decision raw words */
+    uint32_t learn_words_[kLearnWords]{};
+    uint8_t learn_cnt_{0}; /* 0 = disarmed, 4..24 = header+symbols captured */
+
     /* --- envelope / burst trigger / calibration ----------------------------- */
     uint32_t env_pk_{0};
     int32_t env_fast_{0};
@@ -110,6 +121,7 @@ class ZigbeeRxProcessor : public BasebandProcessor {
     uint32_t snap_chip0_{0};
     uint8_t channel_{11};
     uint8_t custom_count_{0}; /* embedded custom tables applied */
+    uint8_t mode_{0}; /* 0=auto 1=custom 2=both 3=std */
 
     /* --- telemetry (status every ~500 ms) ----------------------------------- */
     static constexpr uint64_t kStatusIntervalSamples = 2000000; /* ~500 ms @4 MSPS */
@@ -131,8 +143,8 @@ class ZigbeeRxProcessor : public BasebandProcessor {
         this,
         baseband::Direction::Receive};
 
-    void decision(const uint8_t set, const uint32_t now_n);
-    void collect_symbol(const uint8_t sym, const uint8_t qua);
+    void decision(const uint8_t set, const uint32_t now_n, const uint32_t chip_c);
+    void collect_symbol(const uint8_t sym, const uint8_t qua, const uint32_t raw_word);
     void finish_frame(const bool crc_ok);
     void push_status();
     void do_calib();

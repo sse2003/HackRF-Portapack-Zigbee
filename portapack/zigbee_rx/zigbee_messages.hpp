@@ -48,14 +48,19 @@ constexpr uint32_t kStatusMagic = 0x5A425354u;
 constexpr uint8_t kStatusLength = 0xFF;
 
 struct ZigbeeRxConfigureMessage : public Message {
+    /* mode: 0 = auto (custom tables take priority when loaded),
+     *       1 = custom tables only, 2 = standard + custom,
+     *       3 = standard IEEE table only */
     ZigbeeRxConfigureMessage(
         const uint8_t channel,
         const uint8_t custom_count,
         const uint16_t* masks,
-        const uint32_t* words /* [2][16] */)
+        const uint32_t* words, /* [2][16] */
+        const uint8_t table_mode = 0)
         : Message{static_cast<Message::ID>(kMessageId)},
           channel{channel},
-          custom_count{custom_count} {
+          custom_count{custom_count},
+          mode{table_mode} {
         for (size_t ti = 0; ti < 2; ++ti) {
             mask[ti] = masks ? masks[ti] : 0;
             for (size_t i = 0; i < 16; ++i) {
@@ -66,11 +71,16 @@ struct ZigbeeRxConfigureMessage : public Message {
 
     uint8_t channel;
     uint8_t custom_count;
+    uint8_t mode;
     uint16_t mask[2];
     uint32_t word[2][16];
 };
 
-/* u64 timestamp (us of baseband stream), channel, PSDU incl. 2-byte FCS. */
+/* u64 timestamp (us of baseband stream), channel, PSDU incl. 2-byte FCS.
+ * Table-learning capture: on a CRC-FAIL Beacon Request (phy length 10 =
+ * 24 symbols) sym_count is 24 and sym_words[] carries the raw 32-chip sign
+ * word of every symbol (bit j = chip j, '1' = sc > 0). Otherwise sym_count
+ * is 0 and sym_words must be ignored. */
 struct ZigbeeFrameMessage : public Message {
     ZigbeeFrameMessage()
         : Message{static_cast<Message::ID>(kMessageId)} {
@@ -83,6 +93,8 @@ struct ZigbeeFrameMessage : public Message {
     uint8_t quality;
     int16_t cfo_khz;
     uint8_t data[128];
+    uint32_t sym_words[24];
+    uint8_t sym_count;
 };
 
 } /* namespace zigbee */
