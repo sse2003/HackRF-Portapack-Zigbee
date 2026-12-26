@@ -1,0 +1,20 @@
+diff --git a/firmware/baseband/CMakeLists.txt b/firmware/baseband/CMakeLists.txt
+index 425fa90..a7b5b1a 100644
+--- a/firmware/baseband/CMakeLists.txt
++++ b/firmware/baseband/CMakeLists.txt
+@@ -1073,6 +1073,15 @@ set(MODE_CPPSRC
+ )
+ DeclareTargets(PGTX gps_tx)
+ 
++### Zigbee RX (IEEE 802.15.4 OQPSK 2.4 GHz, external on all tiers)
++
++set(MODE_FLAGS "-Os")
++set(MODE_CPPSRC
++	proc_zigbee_rx.cpp
++)
++DeclareTargets(PZBX zigbee_rx)
++set(MODE_FLAGS "-O3")
++
+ set(MODE_FLAGS "-O3")
+ 
+ set(MODE_CPPSRC

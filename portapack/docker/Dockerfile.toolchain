@@ -1,0 +1,20 @@
+FROM ubuntu:noble
+
+# Official GNU ARM Embedded 9-2019-q4-major toolchain, provided as a local
+# tarball (extracted from the community builder image) - no network needed.
+COPY gcc-arm-none-eabi.tar.bz2 /opt/build/gcc-arm-none-eabi
+RUN apt-get update \
+ && apt-get install -y git tar wget dfu-util cmake python3 python3-pip python3-yaml ccache bzip2 liblz4-tool curl ninja-build \
+ && rm -rf /var/lib/apt/lists/* \
+ && mkdir /opt/build/armbin \
+ && tar --strip=1 -xjf /opt/build/gcc-arm-none-eabi -C /opt/build/armbin \
+ && rm /opt/build/gcc-arm-none-eabi \
+ && /opt/build/armbin/bin/arm-none-eabi-gcc --version | head -1
+
+ENV PATH=$PATH:/opt/build/armbin/bin
+ENV LANG=C.UTF-8 LC_ALL=C.UTF-8
+
+COPY docker-entrypoint.sh /usr/local/bin/entrypoint.sh
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+WORKDIR /havoc/firmware
+CMD ["make"]

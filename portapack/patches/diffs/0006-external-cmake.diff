@@ -1,8 +1,8 @@
 diff --git a/firmware/application/external/external.cmake b/firmware/application/external/external.cmake
-index a4c7cb9..71c9578 100644
+index a4c7cb9..b276df7 100644
 --- a/firmware/application/external/external.cmake
 +++ b/firmware/application/external/external.cmake
-@@ -525,10 +525,14 @@ set(EXTCPPSRC
+@@ -525,6 +525,9 @@ set(EXTCPPSRC
  	external/lrpt_rx/main.cpp
  	external/lrpt_rx/ui_lrpt_rx.cpp
  	external/lrpt_rx/lrpt_decoder.cpp
@@ -12,8 +12,11 @@ index a4c7cb9..71c9578 100644
  	external/lrpt_rx/lrpt_deinterleaver.cpp
  )
  
- set(EXTAPPLIST
+@@ -651,6 +654,7 @@ set(EXTAPPLIST
+ 	antplus_tx
+ 	tv_tx
+ 	tempest_rx
 +	zigbee_rx
- 	afsk_rx
- 	calculator
- 	font_viewer
+ 	gps_tx
+ )
+ 

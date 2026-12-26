@@ -1,37 +1,36 @@
 #!/usr/bin/env bash
 # Build the "Zigbee RX" external app (.ppma) for PortaPack H4M / Mayhem v3.0.0.
 #
-# Native path (no docker required):
+# STOCK-COMPAT build path (docker, official GNU ARM 9-2019-q4-major toolchain):
 #   1. clone mayhem-firmware @ v3.0.0 (shallow, with submodules)
-#   2. copy app sources + apply firmware patches (portapack/patches/apply_patches.py)
-#   3. generate zigbee_tables.hpp from zigbee_table_custom.json (optional custom tables)
-#   4. fetch ARM GCC 9.2.1 into ~/.local (no root needed) and build lz4 if missing
-#   5. cmake + make -> application target -> zigbee_rx.ppma (M0 app + bundled M4 baseband)
+#   2. gen_tables.py  (custom chip tables -> zigbee_tables.hpp)
+#   3. apply_patches.py  (copies app sources; ONLY baseband CMakeLists changes)
+#   4. docker build  (toolchain tarball is bundled in portapack/docker/, no
+#      network access required)
+#   5. docker run make application  -> all .ppma files incl. zigbee_rx
+#   6. verify structure + copy to portapack/out/zigbee_rx.ppma
 #
 # Environment overrides:
-#   REPO_DIR, BUILD_DIR, OUT_DIR, TOOLCHAIN_DIR, VERSION_STRING, JOBS
+#   REPO_DIR, BUILD_DIR, OUT_DIR, IMAGE, VERSION_STRING, JOBS
+#
+# NOTE: VERSION_STRING MUST be "v3.0.0" - the stock firmware reports its
+# version as "v3.0.0" and the loader compares app_version = md5("v3.0.0\n")
+# = 0x06854079 (verified against the official release .ppma headers).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"          # .../portapack
 ROOT="$(cd "$HERE/.." && pwd)"                                # project root
 
 TAG="v3.0.0"
-# NB: the official v3.0.0 release binaries carry app_version = 0x06854079,
-# which is md5("v3.0.0\n") as computed by the CMake md5 pipeline. The loader
-# gate compares the .ppma's app_version against the firmware's value, so the
-# VERSION_STRING must be exactly "v3.0.0" (verified against the official
-# COPY_TO_SDCARD release ppma headers).
 VERSION_STRING="${VERSION_STRING:-v3.0.0}"
 export VERSION_STRING
 REPO_DIR="${REPO_DIR:-$HERE/mayhem-firmware}"
-BUILD_DIR="${BUILD_DIR:-$HERE/build}"
+BUILD_DIR="${BUILD_DIR:-$REPO_DIR/build}"                     # inside the tree: docker entrypoint cds there
 OUT_DIR="${OUT_DIR:-$HERE/out}"
-JOBS="${JOBS:-$(nproc)}"
-TOOLCHAIN_URL="https://developer.arm.com/-/media/Files/downloads/gnu-rm/9-2019q4/gcc-arm-none-eabi-9-2019-q4-major-x86_64-linux.tar.bz2"
-TOOLCHAIN_DIR="${TOOLCHAIN_DIR:-$HOME/.local/arm/gcc-arm-none-eabi-9-2019-q4-major}"
-LZ4_DIR="${LZ4_DIR:-$HOME/.local/src/lz4-1.9.4}"
+JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
+IMAGE="${IMAGE:-portapack-dev}"
 
-mkdir -p "$OUT_DIR" "$HOME/.local/bin"
+mkdir -p "$OUT_DIR"
 
 log() { echo "[zigbee-build] $*"; }
 
@@ -43,7 +42,7 @@ if [ ! -d "$REPO_DIR/.git" ]; then
         https://github.com/portapack-mayhem/mayhem-firmware.git "$REPO_DIR"
 else
     log "using existing repo at $REPO_DIR"
-    (cd "$REPO_DIR" && git submodule update --init --recursive --depth 1)
+    (cd "$REPO_DIR" && git submodule update --init --recursive --depth 1 >/dev/null 2>&1 || true)
 fi
 
 # ---------------------------------------------------------------- 2. tables + sources + patches
@@ -53,112 +52,99 @@ python3 "$HERE/gen_tables.py"
 log "copying sources and applying firmware patches"
 python3 "$HERE/patches/apply_patches.py" "$REPO_DIR" "$HERE"
 
-# ---------------------------------------------------------------- 3. toolchain (GCC 9.2.1, user-local, no root)
-GCC_VER_OK() {
-    "$1" --version 2>/dev/null | grep -q "9\.2\.1"
-}
-
-if ! GCC_VER_OK "$TOOLCHAIN_DIR/bin/arm-none-eabi-gcc" \
-   && ! GCC_VER_OK "$TOOLCHAIN_DIR/usr/bin/arm-none-eabi-gcc"; then
-    log "installing ARM GCC 9.2.1 toolchain (no root) -> $TOOLCHAIN_DIR"
-    mkdir -p "$(dirname "$TOOLCHAIN_DIR")"
-    TARBALL="$(dirname "$TOOLCHAIN_DIR")/gcc-arm-none-eabi-9-2019-q4-major.tar.bz2"
-    # path A: official tarball from ARM (may be blocked by DNS/firewall)
-    if curl -L --fail -o "$TARBALL" "$TOOLCHAIN_URL" 2>/dev/null && [ -s "$TARBALL" ]; then
-        mkdir -p "$TOOLCHAIN_DIR"
-        tar -xjf "$TARBALL" --strip=1 -C "$TOOLCHAIN_DIR"
-        rm -f "$TARBALL"
-    else
-        # path B: exact same GCC 9.2.1 (9-2019-q4) from Ubuntu focal .debs,
-        # extracted user-space with wrapper scripts (no root required)
-        rm -f "$TARBALL"
-        log "ARM download unavailable - installing from Ubuntu focal .debs"
-        mkdir -p /tmp/opencode/debs
-        D=/tmp/opencode/debs
-        BASE=http://archive.ubuntu.com/ubuntu
-        PKGS="
-            pool/universe/g/gcc-arm-none-eabi/gcc-arm-none-eabi_9-2019-q4-0ubuntu1_amd64.deb
-            pool/universe/b/binutils-arm-none-eabi/binutils-arm-none-eabi_2.34-4ubuntu1+13ubuntu1_amd64.deb
-            pool/universe/n/newlib/libnewlib-arm-none-eabi_3.3.0-0ubuntu1_all.deb
-            pool/universe/n/newlib/libnewlib-dev_3.3.0-0ubuntu1_all.deb
-            pool/universe/libs/libstdc++-arm-none-eabi/libstdc++-arm-none-eabi-newlib_9-2019-q4-0ubuntu1+12build2_all.deb
-            pool/main/i/isl/libisl22_0.22.1-1_amd64.deb
-            pool/main/m/mpclib3/libmpc3_1.1.0-1_amd64.deb"
-        for f in $PKGS; do
-            n="$(basename "$f")"
-            [ -s "$D/$n" ] || curl -L --fail -o "$D/$n" "$BASE/$f"
-            dpkg -x "$D/$n" "$TOOLCHAIN_DIR"
-        done
-        # wrapper scripts: add newlib/C++ include paths, specs dir and libisl22 loader path
-        W="$TOOLCHAIN_DIR-wrappers"
-        mkdir -p "$W"
-        NB="$TOOLCHAIN_DIR/usr/lib/arm-none-eabi/newlib"
-        CINCS="-B $NB/ -B $TOOLCHAIN_DIR/usr/lib/arm-none-eabi/bin/ -isystem $TOOLCHAIN_DIR/usr/include/newlib"
-        CPINCS="-B $NB/ -B $TOOLCHAIN_DIR/usr/lib/arm-none-eabi/bin/ -isystem $TOOLCHAIN_DIR/usr/include/newlib/c++/9.2.1 -isystem $TOOLCHAIN_DIR/usr/include/newlib/c++/9.2.1/arm-none-eabi -isystem $TOOLCHAIN_DIR/usr/include/newlib"
-        printf '#!/bin/bash\nexport LD_LIBRARY_PATH="%s/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"\nexec "%s/usr/bin/arm-none-eabi-gcc" %s "$@"\n' \
-            "$TOOLCHAIN_DIR" "$TOOLCHAIN_DIR" "$CINCS" > "$W/arm-none-eabi-gcc"
-        printf '#!/bin/bash\nexport LD_LIBRARY_PATH="%s/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"\nexec "%s/usr/bin/arm-none-eabi-g++" %s "$@"\n' \
-            "$TOOLCHAIN_DIR" "$TOOLCHAIN_DIR" "$CPINCS" > "$W/arm-none-eabi-g++"
-        chmod +x "$W/arm-none-eabi-gcc" "$W/arm-none-eabi-g++"
-    fi
-fi
-
-if [ -x "$TOOLCHAIN_DIR/bin/arm-none-eabi-gcc" ]; then
-    export PATH="$TOOLCHAIN_DIR/bin:$PATH"
-elif [ -x "$TOOLCHAIN_DIR/usr/bin/arm-none-eabi-gcc" ]; then
-    export PATH="$TOOLCHAIN_DIR-wrappers:$TOOLCHAIN_DIR/usr/bin:$PATH"
+# ---------------------------------------------------------------- 3. docker image (toolchain bundled, offline)
+DOCKER_CTX="$HERE/docker"
+if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+    log "building docker image $IMAGE (official ARM 9-2019-q4-major tarball bundled)"
+    CTX="$BUILD_DIR.dockerctx"
+    mkdir -p "$CTX"
+    cp "$DOCKER_CTX/Dockerfile.toolchain" "$CTX/Dockerfile"
+    cp "$DOCKER_CTX/docker-entrypoint.sh" "$CTX/docker-entrypoint.sh"
+    cp "$DOCKER_CTX/gcc-arm-none-eabi.tar.bz2" "$CTX/gcc-arm-none-eabi.tar.bz2"
+    docker build -t "$IMAGE" -f "$CTX/Dockerfile" "$CTX"
 else
-    log "ERROR: arm-none-eabi-gcc 9.2.1 not installed"
-    exit 1
+    log "docker image $IMAGE already present"
 fi
-export LD_LIBRARY_PATH="$TOOLCHAIN_DIR/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-arm-none-eabi-gcc --version | head -1
 
-# ---------------------------------------------------------------- 4. lz4 (needed for baseband.img)
-if ! command -v lz4 >/dev/null 2>&1; then
-    if [ ! -x "$HOME/.local/bin/lz4" ]; then
-        log "building lz4 from source -> $HOME/.local/bin/lz4"
-        mkdir -p "$(dirname "$LZ4_DIR")"
-        curl -L --fail -o /tmp/opencode/lz4.tar.gz \
-            https://github.com/lz4/lz4/archive/refs/tags/v1.9.4.tar.gz
-        mkdir -p "$LZ4_DIR"
-        tar -xzf /tmp/opencode/lz4.tar.gz --strip=1 -C "$LZ4_DIR"
-        make -C "$LZ4_DIR" -j"$JOBS" >/dev/null
-        cp "$LZ4_DIR/lz4" "$HOME/.local/bin/lz4"
-    fi
-    export PATH="$HOME/.local/bin:$PATH"
-fi
-command -v lz4 >/dev/null 2>&1 || {
-    log "ERROR: no lz4 available and it could not be built (missing system dependency)"
-    exit 1
+# ---------------------------------------------------------------- 4. build inside docker
+log "building firmware + all .ppma (-j$JOBS, VERSION_STRING=$VERSION_STRING)"
+log "NB: zigbee_rx.ppma pairs with firmware_hackrf.bin FROM THIS SAME BUILD."
+log "    A .ppma built from a modified tree will NOT work on the stock firmware"
+log "    (LTO re-partitioning shifts internal function addresses)."
+docker run --rm -e VERSION_STRING="$VERSION_STRING" \
+    -v "$REPO_DIR":/havoc "$IMAGE" make firmware -j"$JOBS" \
+    || log "WARNING: make reported failures (check above); continuing if artifacts exist"
+
+# ---------------------------------------------------------------- 5. verify + collect
+PPMA="$BUILD_DIR/firmware/application/zigbee_rx.ppma"
+FWBIN="$BUILD_DIR/firmware/portapack-mayhem-firmware.bin"
+[ -f "$FWBIN" ] || FWBIN="$BUILD_DIR/firmware/firmware_hackrf.bin"
+
+VERIFY="$HERE/patches/verify_ppma.py"
+
+# single retry: a -j4 export race can embed a not-yet-rewritten PZBX.bin
+build_ppma() {
+    rm -f "$PPMA"
+    docker run --rm -e VERSION_STRING="$VERSION_STRING" \
+        -v "$REPO_DIR":/havoc "$IMAGE" make application.bin -j"$JOBS" >/dev/null 2>&1
 }
 
-# ---------------------------------------------------------------- 5. build
-log "configuring cmake (tier 0, VERSION_STRING=$VERSION_STRING)"
-# NB: do NOT set CMAKE_BUILD_TYPE: Mayhem manages optimization flags itself
-# (-Os per app). CMake's Release appends -O3 AFTER -Os, inflating every image
-# and overflowing the budgets.
-cmake -S "$REPO_DIR" -B "$BUILD_DIR" \
-    -DCMAKE_BUILD_TYPE="" >/dev/null
+if ! python3 "$VERIFY" "$PPMA" "$BUILD_DIR/firmware/baseband/PZBX.bin"; then
+    log "ppma/pzbx pairing mismatch - rebuilding application.bin once"
+    build_ppma
+    python3 "$VERIFY" "$PPMA" "$BUILD_DIR/firmware/baseband/PZBX.bin" || {
+        log "ERROR: ppma verification failed after rebuild"
+        exit 1
+    }
+fi
 
-log "building application target (-j$JOBS); ppma export runs post-build"
-make -C "$BUILD_DIR" application -j"$JOBS" \
-    || log "WARNING: make reported failures (possibly unrelated official apps); continuing"
-
-# ---------------------------------------------------------------- 6. collect artifacts
-PPMA_SRC="$BUILD_DIR/firmware/application/zigbee_rx.ppma"
-if [ ! -f "$PPMA_SRC" ]; then
-    log "ERROR: $PPMA_SRC was not produced; check build log above"
+if [ ! -f "$PPMA" ]; then
+    log "ERROR: $PPMA was not produced"
     exit 1
 fi
-cp "$PPMA_SRC" "$OUT_DIR/zigbee_rx.ppma"
+cp "$PPMA" "$OUT_DIR/zigbee_rx.ppma"
+if [ -f "$FWBIN" ]; then
+    cp "$FWBIN" "$OUT_DIR/firmware_hackrf.bin"
+    log "copied matching firmware: $OUT_DIR/firmware_hackrf.bin ($(stat -c%s "$OUT_DIR/firmware_hackrf.bin") bytes)"
+    log "IMPORTANT: flash THIS firmware for zigbee_rx.ppma to work (they are ABI-paired)."
+fi
+
 APP_BYTES=$(stat -c%s "$BUILD_DIR/firmware/application/external_app_zigbee_rx.himg" 2>/dev/null || echo '?')
 M4_BYTES=$(stat -c%s "$BUILD_DIR/firmware/baseband/PZBX.bin" 2>/dev/null || echo '?')
 PPMA_BYTES=$(stat -c%s "$OUT_DIR/zigbee_rx.ppma")
+
 log "OK: $OUT_DIR/zigbee_rx.ppma ($PPMA_BYTES bytes)"
-log "    M0 app code: $APP_BYTES bytes, M4 baseband image: $M4_BYTES bytes (budget: 40960 total)"
-TOTAL=$((APP_BYTES + M4_BYTES))
-if [ "$TOTAL" -gt 40960 ]; then
-    log "ERROR: m4_code budget exceeded ($TOTAL > 40960)"
+log "    M0 app: $APP_BYTES bytes, M4 baseband (PZBX.bin): $M4_BYTES bytes"
+
+python3 - "$OUT_DIR/zigbee_rx.ppma" "$BUILD_DIR/firmware/baseband/PZBX.bin" <<'EOF'
+import struct, sys
+d = open(sys.argv[1], 'rb').read()
+pzbx = open(sys.argv[2], 'rb').read()
+mem, entry, hv, ver = struct.unpack_from('<IIII', d, 0)
+name = d[16:32].split(b'\0')[0].decode()
+tag = d[76:80]
+m4off, = struct.unpack_from('<I', d, 80)
+app, m4 = d[84:84+m4off], d[84+m4off:-4]
+csum, = struct.unpack_from('<I', d, len(d)-4)
+s = sum(struct.unpack_from('<I', d, i)[0] for i in range(0, len(d)-4, 4)) & 0xFFFFFFFF
+ok = True
+def chk(cond, label):
+    global ok
+    print(('OK  ' if cond else 'FAIL') + ' ' + label)
+    ok = ok and cond
+chk(hv == 3, 'header_version == 3')
+chk(ver == 0x06854079, f'app_version == 0x06854079 (got 0x{ver:08X})')
+chk(name == 'Zigbee RX', f'app_name == "Zigbee RX" (got {name!r})')
+chk(tag == b'PZBX', 'm4_app_tag == PZBX')
+chk(m4off % 4 == 0 and m4off == len(app), 'm4_app_offset == app part length')
+chk(m4 == pzbx, 'bundled baseband blob == PZBX.bin byte-for-byte')
+chk(mem == 0x10080000 + len(pzbx), f'memory_location == 0x10080000+len(baseband)')
+chk(len(app)+len(m4) <= 40960, f'm4_code budget: {len(app)+len(m4)}/40960')
+chk((s + csum) & 0xFFFFFFFF == 0, 'checksum sum == 0')
+sys.exit(0 if ok else 1)
+EOF
+if [ $? -ne 0 ]; then
+    log "ERROR: ppma verification failed"
     exit 1
 fi
+log "done."
