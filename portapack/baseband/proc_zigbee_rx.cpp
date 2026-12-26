@@ -202,7 +202,7 @@ bool feed_and_check(
     if (std_set && b0 != 0) {
         return false;
     }
-    for (uint8_t i = 1; i < 8; ++i) {
+    for (uint8_t i = 1; i < 7; ++i) {
         if (sym[i] != b0 || qua[i] < ZigbeeRxProcessor::kQualThr) {
             return false;
         }
