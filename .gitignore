@@ -2,3 +2,8 @@ __pycache__/
 *.pyc
 *.cs8
 portapack/mayhem-firmware/
+*.ppma
+*.bin
+portapack/out/APPS_pack/
+portapack/out/flash_backup*
+verify_artifacts/
