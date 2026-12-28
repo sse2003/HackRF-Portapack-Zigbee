@@ -267,12 +267,15 @@ void ZigbeeRxProcessor::execute(const buffer_c8_t& buffer) {
         if (mg > (int32_t)env_pk_) {
             env_pk_ = (uint32_t)mg;
         }
-        if ((uint32_t)mg > peak_mag2_) {
-            peak_mag2_ = (uint32_t)mg;
-        }
         if ((N & 7u) == 7u) {
             env_fast_ += ((int32_t)env_pk_ - env_fast_) >> 3;
             env_slow_ += ((int32_t)env_pk_ - env_slow_) >> 9;
+            /* VU source: peak of the SMOOTHED envelope - a single glitch
+             * sample moves it by ~1/8 (bar stays sane), a real burst (many
+             * samples) drives it fully */
+            if ((uint32_t)env_fast_ > peak_mag2_) {
+                peak_mag2_ = (uint32_t)env_fast_;
+            }
             env_pk_ = 0;
             quiet_ += 8;
             if (!calib_wait_ && quiet_ > 15000 && !collecting_ &&

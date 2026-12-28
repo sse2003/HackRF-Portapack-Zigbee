@@ -111,6 +111,32 @@ class LevelBar : public Widget {
     uint32_t level_{0};
 };
 
+/* small bottom-right build stamp (fixed_5x8) */
+class SmallText : public Widget {
+   public:
+    SmallText(Rect parent_rect) : Widget{parent_rect} {
+    }
+    void set(const char* const s) {
+        uint8_t i = 0;
+        for (; s[i] && i < (sizeof(buf_) - 1u); ++i) {
+            buf_[i] = s[i];
+        }
+        buf_[i] = 0;
+        set_dirty();
+    }
+    void paint(Painter& painter) override {
+        painter.draw_string(
+            screen_rect().location(),
+            font::fixed_5x8,
+            Color::light_grey(),
+            Color::black(),
+            buf_);
+    }
+
+   private:
+    char buf_[24]{};
+};
+
 class ZigbeeRxView : public View {
    public:
     ZigbeeRxView(NavigationView& nav);
@@ -225,6 +251,10 @@ class ZigbeeRxView : public View {
     /* narrow VU-style RF level bar, top right (peak envelope) */
     LevelBar level_bar{
         {UI_POS_X(22), UI_POS_Y(0), UI_POS_WIDTH(8), 16}};
+
+    /* build stamp, bottom right */
+    SmallText text_version{
+        {screen_width - 104, screen_height - 20, 100, 16}};
 
     Button button_clear{
         {UI_POS_X(0), screen_height - 24, UI_POS_WIDTH(6), 24},

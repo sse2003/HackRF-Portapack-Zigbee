@@ -122,8 +122,11 @@ ZigbeeRxView::ZigbeeRxView(NavigationView& nav)
         &field_table,
         &text_status,
         &level_bar,
+        &text_version,
         &button_clear,
     });
+
+    text_version.set(__DATE__ " " __TIME__);
 
     OptionsField::options_t ch_opts{};
     for (uint8_t ch = 11; ch <= 26; ++ch) {
