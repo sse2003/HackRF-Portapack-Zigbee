@@ -46,6 +46,63 @@ namespace ui::external_app::zigbee_rx {
  * RecentEntries / std::string operator+ chains, which would emit new weak
  * symbols into the shared firmware .text and shift every address in it. */
 
+/* table row text with verdict color: CRC OK = green, CRC BAD = red */
+class ColoredText : public Text {
+   public:
+    ColoredText() : Text{} {
+    }
+    ColoredText(Rect parent_rect) : Text{parent_rect, {}} {
+    }
+    void set_color(const Color c) {
+        Color cc = c; /* r()/g()/b() are non-const accessors */
+        if (color_.r() != cc.r() || color_.g() != cc.g() || color_.b() != cc.b()) {
+            color_ = cc;
+            set_dirty();
+        }
+    }
+    void paint(Painter& painter) override {
+        const auto rect = screen_rect();
+        const auto st = style();
+        painter.fill_rectangle(rect, st.background);
+        painter.draw_string(
+            rect.location(), st.font, color_, st.background, text);
+    }
+
+   private:
+    Color color_{Color::white()};
+};
+
+/* filled RF-level bar (0..255), driven by the A telemetry */
+class LevelBar : public Widget {
+   public:
+    LevelBar(Rect parent_rect) : Widget{parent_rect} {
+    }
+    void set_level(const uint32_t v) {
+        const uint32_t nv = (v > 255u) ? 255u : v;
+        if (nv != level_) {
+            level_ = nv;
+            set_dirty();
+        }
+    }
+    void paint(Painter& painter) override {
+        const auto rect = screen_rect();
+        painter.draw_rectangle(rect, Color::dark_grey());
+        const uint32_t w = (rect.width() - 2u) * level_ / 255u;
+        if (w) {
+            const Color c = (level_ > 150u)   ? Color::red()
+                            : (level_ > 50u) ? Color::green()
+                                             : Color::grey();
+            painter.fill_rectangle(
+                {rect.left() + 1, rect.top() + 1, (Dim)w,
+                 (Dim)(rect.height() - 2u)},
+                c);
+        }
+    }
+
+   private:
+    uint32_t level_{0};
+};
+
 class ZigbeeRxView : public View {
    public:
     ZigbeeRxView(NavigationView& nav);
@@ -92,7 +149,7 @@ class ZigbeeRxView : public View {
         uint8_t channel{0};
         uint8_t length{0};
         bool ok{false};
-        uint8_t hex[4]{}; /* first frame bytes */
+        uint8_t hex[6]{}; /* first frame bytes */
     };
 
     NavigationView& nav_;
@@ -155,7 +212,11 @@ class ZigbeeRxView : public View {
         {UI_POS_X(0), UI_POS_Y(2), UI_POS_WIDTH(30), 16},
         "B0 N0 P0 A0 L0 F0 M0"};
 
-    std::array<Text, kRows> rows_{};
+    std::array<ColoredText, kRows> rows_{};
+
+    /* live RF level bar (A telemetry) */
+    LevelBar level_bar{
+        {UI_POS_X(0), UI_POS_Y(11), UI_POS_WIDTH(30), 16}};
 
     Button button_clear{
         {UI_POS_X(0), screen_height - 24, UI_POS_WIDTH(6), 24},

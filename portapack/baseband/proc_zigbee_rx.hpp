@@ -124,7 +124,7 @@ class ZigbeeRxProcessor : public BasebandProcessor {
     uint8_t mode_{0}; /* 0=auto 1=custom 2=both 3=std */
 
     /* --- telemetry (status every ~500 ms) ----------------------------------- */
-    static constexpr uint64_t kStatusIntervalSamples = 2000000; /* ~500 ms @4 MSPS */
+    static constexpr uint64_t kStatusIntervalSamples = 500000; /* ~125 ms @4 MSPS */
     uint64_t samples_since_status_{0};
     uint32_t bufs_since_status_{0};
     uint64_t sum_mag2_{0};      /* sum of I^2+Q^2 in the window */

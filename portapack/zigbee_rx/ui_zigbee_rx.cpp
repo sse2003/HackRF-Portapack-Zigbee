@@ -121,6 +121,7 @@ ZigbeeRxView::ZigbeeRxView(NavigationView& nav)
         &text_tbl_label,
         &field_table,
         &text_status,
+        &level_bar,
         &button_clear,
     });
 
@@ -288,14 +289,6 @@ void ZigbeeRxView::render_rows() {
         line[p++] = ' ';
         p += fmt_dec(line + p, r.length);
         line[p++] = ' ';
-        if (r.ok) {
-            memcpy(line + p, "OK", 2);
-            p += 2;
-        } else {
-            memcpy(line + p, "BAD", 3);
-            p += 3;
-        }
-        line[p++] = ' ';
         for (uint8_t b = 0; b < sizeof(r.hex); ++b) {
             put_hex2(line + p, r.hex[b]);
             p += 2;
@@ -303,6 +296,7 @@ void ZigbeeRxView::render_rows() {
         }
         line[p] = 0;
         rows_[i].set(line);
+        rows_[i].set_color(r.ok ? Color::green() : Color::red());
     }
 }
 
@@ -348,6 +342,7 @@ void ZigbeeRxView::on_status(const zigbee::ZigbeeFrameMessage* const msg) {
                           ((uint32_t)msg->data[11] << 24);
     const uint16_t noise = (uint16_t)msg->data[12] | ((uint16_t)msg->data[13] << 8);
     const uint16_t level = (uint16_t)msg->data[14] | ((uint16_t)msg->data[15] << 8);
+    level_bar.set_level((uint32_t)level * 255u / 180u);
 
     char buf[48];
     uint8_t p = 0;
