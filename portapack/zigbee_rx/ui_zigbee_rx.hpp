@@ -111,7 +111,7 @@ class LevelBar : public Widget {
     uint32_t level_{0};
 };
 
-/* small bottom-right build stamp (fixed_5x8) */
+/* small bottom-right build stamp (default 8x16 font, readable) */
 class SmallText : public Widget {
    public:
     SmallText(Rect parent_rect) : Widget{parent_rect} {
@@ -127,7 +127,7 @@ class SmallText : public Widget {
     void paint(Painter& painter) override {
         painter.draw_string(
             screen_rect().location(),
-            font::fixed_5x8,
+            style().font,
             Color::light_grey(),
             Color::black(),
             buf_);
@@ -248,13 +248,14 @@ class ZigbeeRxView : public View {
 
     std::array<ColoredText, kRows> rows_{};
 
-    /* narrow VU-style RF level bar, top right (peak envelope) */
+    /* narrow VU-style RF level bar, top right (peak envelope);
+     * X ends at 208 to stay clear of the system icons (battery/clock) */
     LevelBar level_bar{
-        {UI_POS_X(22), UI_POS_Y(0), UI_POS_WIDTH(8), 16}};
+        {UI_POS_X(22), UI_POS_Y(0), UI_POS_WIDTH(4), 16}};
 
-    /* build stamp, bottom right */
+    /* build stamp, bottom right (default 8x16 font, readable) */
     SmallText text_version{
-        {screen_width - 104, screen_height - 20, 100, 16}};
+        {screen_width - 164, screen_height - 20, 160, 16}};
 
     Button button_clear{
         {UI_POS_X(0), screen_height - 24, UI_POS_WIDTH(6), 24},
