@@ -248,10 +248,10 @@ class ZigbeeRxView : public View {
 
     std::array<ColoredText, kRows> rows_{};
 
-    /* narrow VU-style RF level bar, right side of the stats row
-     * (top-right Y0..16 is occupied by the system icons) */
+    /* narrow VU-style RF level bar, top right (peak envelope);
+     * X ends at 208 to stay clear of the system icons (battery/clock) */
     LevelBar level_bar{
-        {UI_POS_X(24), UI_POS_Y(1), UI_POS_WIDTH(6), 16}};
+        {UI_POS_X(22), UI_POS_Y(0), UI_POS_WIDTH(4), 16}};
 
     /* build stamp, bottom right (default 8x16 font, readable) */
     SmallText text_version{
