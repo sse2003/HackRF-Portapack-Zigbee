@@ -267,6 +267,9 @@ void ZigbeeRxProcessor::execute(const buffer_c8_t& buffer) {
         if (mg > (int32_t)env_pk_) {
             env_pk_ = (uint32_t)mg;
         }
+        if ((uint32_t)mg > peak_mag2_) {
+            peak_mag2_ = (uint32_t)mg;
+        }
         if ((N & 7u) == 7u) {
             env_fast_ += ((int32_t)env_pk_ - env_fast_) >> 3;
             env_slow_ += ((int32_t)env_pk_ - env_slow_) >> 9;
@@ -407,6 +410,7 @@ void ZigbeeRxProcessor::execute(const buffer_c8_t& buffer) {
         bufs_since_status_ = 0;
         sum_mag2_ = 0;
         mag_count_ = 0;
+        peak_mag2_ = 0;
         peak_corr_ = 0;
         for (uint32_t& h : hist_) {
             h = 0;
@@ -619,6 +623,11 @@ void ZigbeeRxProcessor::push_status() {
     }
     msg.data[14] = (uint8_t)amp;
     msg.data[15] = (uint8_t)(amp >> 8);
+
+    /* peak sample envelope in the window (VU bar source) */
+    const uint32_t pk = isqrt32(peak_mag2_);
+    msg.data[21] = (uint8_t)pk;
+    msg.data[22] = (uint8_t)(pk >> 8);
 
     shared_memory.application_queue.push(msg);
 }

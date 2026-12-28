@@ -129,6 +129,7 @@ class ZigbeeRxProcessor : public BasebandProcessor {
     uint32_t bufs_since_status_{0};
     uint64_t sum_mag2_{0};      /* sum of I^2+Q^2 in the window */
     uint32_t mag_count_{0};     /* samples in the window */
+    uint32_t peak_mag2_{0};     /* max I^2+Q^2 in the window (VU source) */
     uint32_t peak_corr_{0};     /* max |best correlation| in the window */
     uint32_t hist_[64]{};       /* |best correlation| histogram for median */
 

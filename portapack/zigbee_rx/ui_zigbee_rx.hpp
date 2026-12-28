@@ -72,7 +72,7 @@ class ColoredText : public Text {
     Color color_{Color::white()};
 };
 
-/* filled RF-level bar (0..255), driven by the A telemetry */
+/* narrow horizontal RF-level bar, top right: green body, red end zone */
 class LevelBar : public Widget {
    public:
     LevelBar(Rect parent_rect) : Widget{parent_rect} {
@@ -86,16 +86,24 @@ class LevelBar : public Widget {
     }
     void paint(Painter& painter) override {
         const auto rect = screen_rect();
-        painter.draw_rectangle(rect, Color::dark_grey());
-        const uint32_t w = (rect.width() - 2u) * level_ / 255u;
-        if (w) {
-            const Color c = (level_ > 150u)   ? Color::red()
-                            : (level_ > 50u) ? Color::green()
-                                             : Color::grey();
+        painter.draw_rectangle(rect, Color::black());
+        const uint32_t w = (uint32_t)rect.width() - 2u;
+        const uint32_t fill = w * level_ / 255u;
+        const uint32_t cap = w * 4u / 5u; /* right 20% of scale = red zone */
+        const uint32_t green = (fill < cap) ? fill : cap;
+        const Coord y = (Coord)(rect.top() + 1);
+        const Dim h = (Dim)(rect.height() - 2u);
+        if (green) {
             painter.fill_rectangle(
-                {rect.left() + 1, rect.top() + 1, (Dim)w,
-                 (Dim)(rect.height() - 2u)},
-                c);
+                {(Coord)(rect.left() + 1), y, (Dim)green, h}, Color::green());
+        }
+        if (fill > cap) {
+            painter.fill_rectangle(
+                {(Coord)(rect.left() + 1 + (int)cap),
+                 y,
+                 (Dim)(fill - cap),
+                 h},
+                Color::red());
         }
     }
 
@@ -214,9 +222,9 @@ class ZigbeeRxView : public View {
 
     std::array<ColoredText, kRows> rows_{};
 
-    /* live RF level bar (A telemetry) */
+    /* narrow VU-style RF level bar, top right (peak envelope) */
     LevelBar level_bar{
-        {UI_POS_X(0), UI_POS_Y(11), UI_POS_WIDTH(30), 16}};
+        {UI_POS_X(22), UI_POS_Y(0), UI_POS_WIDTH(8), 16}};
 
     Button button_clear{
         {UI_POS_X(0), screen_height - 24, UI_POS_WIDTH(6), 24},
