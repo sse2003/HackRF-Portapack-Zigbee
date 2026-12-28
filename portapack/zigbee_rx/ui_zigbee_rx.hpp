@@ -255,7 +255,7 @@ class ZigbeeRxView : public View {
 
     /* build stamp, bottom right (default 8x16 font, readable) */
     SmallText text_version{
-        {screen_width - 164, screen_height - 20, 160, 16}};
+        {screen_width - 164, screen_height - 36, 160, 16}};
 
     Button button_clear{
         {UI_POS_X(0), screen_height - 24, UI_POS_WIDTH(6), 24},
