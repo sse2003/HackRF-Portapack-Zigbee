@@ -347,7 +347,7 @@ void ZigbeeRxView::on_status(const zigbee::ZigbeeFrameMessage* const msg) {
     const uint16_t level = (uint16_t)msg->data[14] | ((uint16_t)msg->data[15] << 8);
     const uint16_t pk_lvl =
         (uint16_t)msg->data[21] | ((uint16_t)msg->data[22] << 8);
-    level_bar.set_level((uint32_t)pk_lvl * 255u / 180u);
+    level_bar.set_level(pk_lvl);
 
     char buf[48];
     uint8_t p = 0;

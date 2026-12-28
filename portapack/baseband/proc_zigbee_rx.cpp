@@ -627,10 +627,20 @@ void ZigbeeRxProcessor::push_status() {
     msg.data[14] = (uint8_t)amp;
     msg.data[15] = (uint8_t)(amp >> 8);
 
-    /* peak sample envelope in the window (VU bar source) */
+    /* VU bar source: peak envelope MINUS ambient noise floor (env_slow_),
+     * normalized to full scale - the bar falls to zero in quiet air at any
+     * gain and jumps on real transmissions */
     const uint32_t pk = isqrt32(peak_mag2_);
-    msg.data[21] = (uint8_t)pk;
-    msg.data[22] = (uint8_t)(pk >> 8);
+    const uint32_t ns = isqrt32(env_slow_);
+    uint32_t lvl = 0;
+    if (pk > ns && ns < 180u) {
+        lvl = ((pk - ns) * 255u) / (180u - ns);
+        if (lvl > 255u) {
+            lvl = 255u;
+        }
+    }
+    msg.data[21] = (uint8_t)lvl;
+    msg.data[22] = (uint8_t)(lvl >> 8);
 
     shared_memory.application_queue.push(msg);
 }
