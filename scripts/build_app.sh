@@ -14,10 +14,19 @@ set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TREE=/tmp/opencode/mayhem-firmware
 
+# --- самодиагностика: объясняем причину отказа, а не просто падаем ---
+fail() { echo "ОШИБКА: $*" >&2; exit 1; }
+
+[ "$(uname -s)" = "Linux" ] || fail "запускай из WSL (bash scripts/build_app.sh), не из Windows-шелла"
+
 if [ ! -d "$TREE/build" ]; then
-    echo "нет дерева сборки $TREE (см. HACKING.md)"
-    exit 1
+    fail "нет дерева сборки $TREE с cmake-кэшем.
+  Возможные причины: WSL перезапускался (очищает /tmp), либо дерево ещё не разворачивалось.
+  Развернуть заново: portapack/build.sh (полный путь, ~час) — он клонирует и собирает всё."
 fi
+command -v docker >/dev/null || fail "docker не найден в PATH (WSL-интеграция Docker Desktop включена?)"
+docker info >/dev/null 2>&1 || fail "docker не отвечает — запущен ли Docker Desktop на Windows?"
+[ -f "$ROOT/portapack/zigbee_rx/zigbee_tables.hpp" ] || fail "нет portapack/zigbee_rx/zigbee_tables.hpp — сначала запусти gen_tables.py (или один раз portapack/build.sh)"
 
 cd "$TREE"
 python3 "$ROOT/portapack/patches/apply_patches.py" . "$ROOT/portapack"
