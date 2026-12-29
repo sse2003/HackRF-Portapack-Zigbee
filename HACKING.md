@@ -149,3 +149,11 @@ python3 tools/scan_refs.py out/zigbee_rx.ppma firmware_hackrf.bin
 - [ ] размер .ppma ≤ 40 KiB, app_version = VERSION_MD5 устройства, чексумма ≡ 0
 - [ ] на SD: путь `/APPS/`, md5 совпадает, запуск без «outdated»
 - [ ] живой тест: фреймы декодируются, CRC OK, мусор отбраковывается
+
+## Инструменты автоматизации (29.12)
+
+`scripts/` — рабочие скрипты (ppshell, usb_attach, upload_ppma, deploy_verify,
+screen, monitor_bar, build_app.sh, slzb06_reboot): USB-shell, скриншоты,
+заливка .ppma на SD платы, деплой с проверкой живости M4, сборка с верификацией.
+Описание и грабли — scripts/README.md. Все скрипты только чтение/приложение —
+ядро не трогают.
