@@ -362,13 +362,16 @@ void ZigbeeRxProcessor::execute(const buffer_c8_t& buffer) {
                 acc_[set][t] += ((int32_t)(tw >> 31 & 1) * 2 - 1) * sc -
                                 ((int32_t)(tw & 1) * 2 - 1) * scx;
                 /* threshold recompute: if this accumulator drifted beyond the
-                 * physical correlation range (~206000), rebuild it from the
-                 * ring - kills any enter/exit pairing drift immediately */
+                 * PHYSICAL correlation max (32 chips x clamp 8192 = 262144),
+                 * rebuild it from the ring - kills enter/exit pairing drift.
+                 * NB: threshold must stay ABOVE the physical max, else the
+                 * 32-op recompute fires on every real peak at high gain and
+                 * the M4 misses its real-time budget (receiver goes deaf). */
                 int32_t av = acc_[set][t];
                 if (av < 0) {
                     av = -av;
                 }
-                if (av > 200000) {
+                if (av > 270000) {
                     int32_t a = 0;
                     for (uint8_t j = 0; j < 32; ++j) {
                         const int16_t sv = sc_[(uint8_t)((c - 31u + j) & 31u)];
