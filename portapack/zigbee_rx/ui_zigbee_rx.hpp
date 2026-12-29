@@ -173,6 +173,8 @@ class ZigbeeRxView : public View {
 
     void on_frame(const zigbee::ZigbeeFrameMessage* const msg);
     void on_status(const zigbee::ZigbeeFrameMessage* const msg);
+    void on_framesync();
+    void restart_baseband();
     void send_config();
     void update_stats();
     void add_log_row(uint8_t channel, uint8_t length, bool ok, const uint8_t* data);
@@ -266,6 +268,15 @@ class ZigbeeRxView : public View {
         [this](Message* const p) {
             const auto message = static_cast<const zigbee::ZigbeeFrameMessage*>(p);
             this->on_frame(message);
+        }};
+
+    /* сторожевой таймер: если телеметрия M4 пропала (>5 с), перезапустить
+     * baseband (DMA/поток M4 может зависнуть после ошибки - сам не оживает) */
+    uint32_t framesync_since_status_{0};
+    MessageHandlerRegistration message_handler_framesync{
+        Message::ID::DisplayFrameSync,
+        [this](const Message* const) {
+            this->on_framesync();
         }};
 };
 

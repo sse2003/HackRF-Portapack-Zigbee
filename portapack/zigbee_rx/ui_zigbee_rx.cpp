@@ -319,6 +319,7 @@ void ZigbeeRxView::render_rows() {
 /* ------------------------------------------------------------------ */
 
 void ZigbeeRxView::on_frame(const zigbee::ZigbeeFrameMessage* const msg) {
+    framesync_since_status_ = 0;
     if (msg->length == zigbee::kStatusLength) {
         on_status(msg);
         return;
@@ -390,6 +391,25 @@ void ZigbeeRxView::on_status(const zigbee::ZigbeeFrameMessage* const msg) {
 ZigbeeRxView::~ZigbeeRxView() {
     receiver_model.disable();
     baseband::shutdown();
+}
+
+/* сторожевой таймер: тики дисплея без телеметрии дольше ~5 с => M4 завис
+ * (DMA-ошибка / потерянный конфиг) => перезапуск baseband-образа.
+ * Телеметрия при живом M4 идёт 8 раз/с - ложных срабатываний не бывает. */
+void ZigbeeRxView::on_framesync() {
+    ++framesync_since_status_;
+    if (framesync_since_status_ >= 300) {
+        framesync_since_status_ = 0;
+        restart_baseband();
+    }
+}
+
+void ZigbeeRxView::restart_baseband() {
+    baseband::shutdown();
+    baseband::run_image(zigbee::kM4Tag);
+    chThdSleepMilliseconds(2000);            /* M4 грузит образ ~1-2 с */
+    framesync_since_status_ = 0;
+    send_config();                            /* с ретраями, см. выше */
 }
 
 /* ------------------------------------------------------------------ */
