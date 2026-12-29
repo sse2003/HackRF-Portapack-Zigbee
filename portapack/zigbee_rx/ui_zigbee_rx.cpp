@@ -219,12 +219,23 @@ void ZigbeeRxView::send_config() {
         words,
         mode_};
 
-    shared_memory.baseband_message = &message;
-    creg::m0apptxevent::assert_event();
+    /* NB: run_image только что перезагрузил M4 — образ грузится ~1-2 с.
+     * Если конфиг уйдёт раньше готовности M4, он ТЕРЯЕТСЯ (указатель на стековый
+     * кадр протухает) и приёмник стартует с нулевыми масками = полная глухота.
+     * Поэтому: пауза на загрузку M4 + до 5 повторов с проверкой подтверждения. */
+    chThdSleepMilliseconds(2000);
+    for (unsigned attempt = 0; attempt < 5; ++attempt) {
+        shared_memory.baseband_message = &message;
+        creg::m0apptxevent::assert_event();
 
-    /* wait for the M4 to copy the message (matches firmware send_message) */
-    for (unsigned count = 1000; count && shared_memory.baseband_message; --count) {
-        chThdSleepMilliseconds(1);
+        unsigned count = 1000;
+        for (; count && shared_memory.baseband_message; --count) {
+            chThdSleepMilliseconds(1);
+        }
+        if (!shared_memory.baseband_message) {
+            break;                              // M4 подтвердил приём конфига
+        }
+        chThdSleepMilliseconds(300);            // M4 ещё не готов — повторить
     }
 }
 
