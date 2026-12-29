@@ -199,24 +199,35 @@ bool feed_and_check(
     if (qua[0] < ZigbeeRxProcessor::kQualThr) {
         return false;
     }
-    if (std_set && b0 != 0) {
-        return false;
-    }
-    for (uint8_t i = 1; i < 7; ++i) {
+    for (uint8_t i = 0; i < 7; ++i) {
         if (sym[i] != b0 || qua[i] < ZigbeeRxProcessor::kQualThr) {
             return false;
         }
     }
-    if (sym[8] != 7 || qua[8] < ZigbeeRxProcessor::kQualThr ||
-        sym[9] != 10 || qua[9] < ZigbeeRxProcessor::kQualThr) {
-        return false;
+    if (std_set) {
+        if (b0 != 0) {
+            return false;
+        }
+        /* стандарт: SFD 0xA7, нибблы lo-first (7,10) */
+        if (sym[8] != 7 || qua[8] < ZigbeeRxProcessor::kQualThr ||
+            sym[9] != 10 || qua[9] < ZigbeeRxProcessor::kQualThr) {
+            return false;
+        }
+    } else {
+        /* custom: значение преамбулы зависит от фазы кадра (слово читается
+         * повёрнутым), а SFD-байт может быть не 0xA7 (наблюдён 0xD5 = пара
+         * (5,13)). Качество символов + разумная длина + CRC как арбитр. */
+        if (qua[8] < ZigbeeRxProcessor::kQualThr ||
+            qua[9] < ZigbeeRxProcessor::kQualThr) {
+            return false;
+        }
     }
     if (qua[10] < ZigbeeRxProcessor::kQualThr ||
         qua[11] < ZigbeeRxProcessor::kQualThr || sym[11] > 7) {
         return false;
     }
     const uint8_t len = (uint8_t)(sym[10] | (uint8_t)(sym[11] << 4));
-    if (len < 2) {
+    if (len < 2 || (!std_set && len > 40)) {
         return false;
     }
     int16_t mn = qua[0];
