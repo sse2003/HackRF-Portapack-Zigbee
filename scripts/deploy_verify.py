@@ -30,7 +30,7 @@ def main():
     print('reboot sent')
     s.close()
     import time
-    time.sleep(24)
+    time.sleep(5)
     ppshell.wait_port()
     time.sleep(4)
 
@@ -39,7 +39,7 @@ def main():
         r = ppshell.cmd(s, 'appstart zigbee_rx', 4.0)
         ok = 'ok' in r
         print(f'appstart (попытка {attempt}): {"ok" if ok else "СБОЙ"}')
-        time.sleep(8)
+        time.sleep(5)
         rows = ppshell.grab_rows(s)
         s.close()
         open('/tmp/opencode/screen.raw', 'wb').write(b'\n'.join(rows))
