@@ -7,3 +7,13 @@ portapack/mayhem-firmware/
 portapack/out/APPS_pack/
 portapack/out/flash_backup*
 verify_artifacts/
+
+# бинарные артефакты — вне git (железное правило)
+portapack/out/*.bin
+portapack/out/*.ppma
+portapack/out/*.img
+portapack/out/APPS_pack/
+portapack/docker/gcc-arm-none-eabi.tar.bz2
+verify_artifacts/*.bin
+verify_artifacts/*.ppma
+*.cs8
