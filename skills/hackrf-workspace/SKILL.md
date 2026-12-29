@@ -26,7 +26,7 @@ description: Use when working with HackRF One / PortaPack H4M / Mayhem / SDR in 
 
 ## Mayhem .ppma build essentials
 
-- SDK = **exact firmware tag** (v3.0.0) with `--recurse-submodules`; dockerfile-nogit build is the reference (GCC **9.2.1**; apt's 10.3 breaks fit). Native path proven working: ARM 9.2.1 tarball/deb in `~/.local/arm` + wrapper scripts (see `portapack/build.sh`).
+- SDK = **exact firmware tag** (v3.0.0) with `--recurse-submodules`; dockerfile-nogit build is the reference (GCC **9.2.1**; apt's 10.3 breaks fit). Native path proven working: ARM 9.2.1 tarball/deb in `~/.local/arm` + wrapper scripts (see `portapack/build_full.sh`).
 - **VERSION_STRING must be `v3.0.0` (with "v")** — VERSION_MD5 = md5 of that string + newline = `0x06854079`. md5("3.0.0") = 0x272f0a04 is WRONG for this device → .ppma shows "outdated".
 - Zigbee RX needs its own **M4 baseband module** (raw samples unreachable from M0 apps): image tag PZBX, `DeclareTargets(PZBX zigbee_rx)`, new messages ZigbeeRxConfigure/ZigbeeFrame, `baseband::set_zigbee_rx()`. Budget **40 KiB m4_code** (M0 app + baseband TOGETHER) on H4M; current build = 18 KB (44%).
 - Full pipeline already validated: `portapack/build.sh` (patcher is idempotent; zigbee_rx first in EXTAPPLIST; ft8_rx overflow with Debian-newlib is a known non-issue for our app).

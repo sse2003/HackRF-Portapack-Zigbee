@@ -17,9 +17,12 @@ screenframeshort / appstart / fopen-fwb / sysinfo / button / touch).
 | `deploy_verify.py [file]` | полный цикл: заливка -> reboot -> appstart -> проверка живости M4 (телеметрия) -> скриншоты счётчиков/версии |
 | `screen.py [y0 y1 x0 x1]` | скриншот экрана: raw в /tmp/opencode/screen.raw + ASCII-превью (1:1 фрагмент или весь экран 1:4) |
 | `monitor_bar.py [сек]` | монитор бегунка уровня + телеметрии M4 (живость) раз в ~4 с, кадры в /tmp/opencode/mbar_NN.raw |
-| `build_app.sh` | сборка .ppma (apply_patches + docker make) + ОБЯЗАТЕЛЬНАЯ побайтовая сверка application.bin с официальным образом |
 | `slzb06_reboot.py` | перезагрузка SLZB-06 (мост координатора, 192.168.1.121). **Только по явной просьбе пользователя** (требует ввода YES) |
 | `ppshell.py` | общая библиотека (shell, grab, upload, reboot, appstart, m4_lit) |
+
+Сборка перенесена в `portapack/` (см. HACKING.md §3):
+- `portapack/build_full.sh` — полная сборка с нуля (клон дерева, docker-образ, ~час);
+- `portapack/build_fast.sh` — быстрая инкрементальная пересборка на готовом дереве (минуты) + ОБЯЗАТЕЛЬНАЯ побайтовая сверка application.bin с официальным образом.
 
 ## Ключевые знания в коде (не потерять)
 

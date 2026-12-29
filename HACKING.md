@@ -54,8 +54,14 @@ Zigbee/
 
 Автоматически (рекомендуется):
 ```bash
-bash /mnt/d/LocalProjects/AI/HackRf/Portapack/Zigbee/portapack/build.sh
+bash /mnt/d/LocalProjects/AI/HackRf/Portapack/Zigbee/portapack/build_full.sh
 # артефакт: portapack/out/zigbee_rx.ppma
+```
+
+Повторная пересборка при живом дереве `/tmp/opencode/mayhem-firmware`
+(минуты вместо часа, cmake-кэш):
+```bash
+bash /mnt/d/LocalProjects/AI/HackRf/Portapack/Zigbee/portapack/build_fast.sh
 ```
 
 Вручную:
@@ -153,7 +159,11 @@ python3 tools/scan_refs.py out/zigbee_rx.ppma firmware_hackrf.bin
 ## Инструменты автоматизации (29.12)
 
 `scripts/` — рабочие скрипты (ppshell, usb_attach, upload_ppma, deploy_verify,
-screen, monitor_bar, build_app.sh, slzb06_reboot): USB-shell, скриншоты,
-заливка .ppma на SD платы, деплой с проверкой живости M4, сборка с верификацией.
+screen, monitor_bar, slzb06_reboot): USB-shell, скриншоты,
+заливка .ppma на SD платы, деплой с проверкой живости M4.
+Сборка — два скрипта в `portapack/`: **build_full.sh** (полная с нуля: клон,
+тулчейн, docker-образ, ~час) и **build_fast.sh** (инкрементальная на готовом
+дереве /tmp/opencode/mayhem-firmware, минуты; сама сверяет application.bin с
+официальным образом).
 Описание и грабли — scripts/README.md. Все скрипты только чтение/приложение —
 ядро не трогают.

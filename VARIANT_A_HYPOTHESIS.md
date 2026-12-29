@@ -112,7 +112,7 @@ v3.0.0** — независимо от тулчейна, флагов и акк�
 Рабочее билд-дерево агента: `/tmp/opencode/zigbee_build/` (клон mayhem-firmware v3.0.0 + build/),
 эталон: `/tmp/opencode/v3fw/firmware/firmware_hackrf.bin`, карты: `/tmp/opencode/clean_map.txt`,
 `our_map.txt`. **/tmp/opencode может быть вычищен между сессиями** — если файлов нет, пересобери:
-`portapack/build.sh` умеет всё (клон→патчи→тулчейн→сборка); чистый билд = `git stash -u` в клоне
+`portapack/build_full.sh` умеет всё (клон→патчи→тулчейн→сборка); чистый билд = `git stash -u` в клоне
 (⚠️ stash -u убирает и build/ и внешние исходники — восстанавливай `git stash pop`).
 
 ## 7. Документы проекта (читать по мере необходимости)
