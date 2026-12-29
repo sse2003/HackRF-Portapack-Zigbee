@@ -3,6 +3,20 @@
 Общая библиотека: `ppshell.py` (USB-serial shell, как hackrf.app: команды
 screenframeshort / appstart / fopen-fwb / sysinfo / button / touch).
 
+## Запуск из Windows (двойной клик по .cmd — делегирует в WSL)
+
+| Лаунчер | Что делает |
+|---|---|
+| `deploy.cmd` | полный цикл: заливка out/zigbee_rx.ppma → ребут → appstart → проверка M4 |
+| `upload.cmd` | заливка на SD: двойной клик = стандартный файл, или **перетащить .ppma** на иконку |
+| `screen.cmd` | скриншот экрана платы |
+| `monitor.cmd` | монитор бегунка/телеметрии (спросит длительность) |
+| `usb_attach.cmd` | подключить плату к WSL (usbipd attach) |
+
+Сборка — в `portapack/`: `build_fast.cmd` (минуты), `build_full.cmd` (~час).
+Python-скрипты запускаются в WSL всегда: `/dev/ttyACM0` и pyserial существуют
+только там; для .py напрямую — из WSL (`python3 scripts/deploy_verify.py`).
+
 ## Железное правило
 Ядро прошивки платы НЕ меняется и НЕ прошивается — никогда. Скрипта прошивки
 ядра здесь НЕТ СОЗНАТЕЛЬНО. «Установка» = копирование .ppma на SD-карту платы
