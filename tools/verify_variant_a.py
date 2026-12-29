@@ -185,10 +185,17 @@ def main() -> int:
         assert 0x448 <= target < OFFICIAL_PREFIX_END
         assert fw[target:target + 32] == app[target:target + 32]
         targets.append(target)
-    assert len(set(targets)) == len(targets), "duplicate veneer targets"
+    # The linker may emit more than one veneer stub for the same stock target
+    # (e.g. one per call site/input section); that is ABI-legal. Each stub is
+    # checked above. Assert only that the stub offsets themselves are unique.
+    assert len(set(veneer_offsets)) == len(veneer_offsets)
     assert targets, "no veneers found"
     assert 0x74D0C in targets  # baseband::run_image, called with PZBX + enforce=true
     print(f"  veneer stubs: {len(veneer_offsets)}, unique stock targets: {len(set(targets))}")
+    if len(set(targets)) != len(targets):
+        from collections import Counter
+        dup = sorted(t for t, n in Counter(targets).items() if n > 1)
+        print(f"  note: shared veneer targets (each verified): {[hex(t) for t in dup]}")
     print("  every veneer target has an identical 32-byte window in official and built app")
     print("  baseband::run_image (0x74d0c) veneer target present: yes")
 

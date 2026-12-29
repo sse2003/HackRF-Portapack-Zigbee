@@ -43,6 +43,9 @@ constexpr uint32_t kMessageId = 58;
  *   data[8..11] peak |correlation| of the despreader in the window
  *   data[12..13] median |correlation| (noise floor estimate)
  *   data[14..15] mean sample amplitude proxy (sqrt of mean I^2+Q^2)
+ *   data[16..20] custom_count, set1/set2 symbol counts, pipe_state, mode
+ *   data[21..22] VU level 0..255 (20 ms peak envelope in dB over the ambient
+ *                floor, 9..36 dB mapped to full scale)
  */
 constexpr uint32_t kStatusMagic = 0x5A425354u;
 constexpr uint8_t kStatusLength = 0xFF;

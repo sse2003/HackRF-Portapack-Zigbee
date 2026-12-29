@@ -113,7 +113,8 @@ class ZigbeeRxProcessor : public BasebandProcessor {
     /* --- envelope / burst trigger / calibration ----------------------------- */
     uint32_t env_pk_{0};
     int32_t env_fast_{0};
-    int32_t env_slow_{0};
+    int32_t env_slow_q_{0}; /* ambient floor EMA, Q8 (>>8 = mean I^2+Q^2) */
+    int32_t env_floor_{0};  /* ambient floor power at the previous status boundary */
     uint32_t quiet_{0};
     uint16_t calib_wait_{0};
     bool calibrated_{false};
@@ -123,8 +124,11 @@ class ZigbeeRxProcessor : public BasebandProcessor {
     uint8_t custom_count_{0}; /* embedded custom tables applied */
     uint8_t mode_{0}; /* 0=auto 1=custom 2=both 3=std */
 
-    /* --- telemetry (status every ~500 ms) ----------------------------------- */
-    static constexpr uint64_t kStatusIntervalSamples = 500000; /* ~125 ms @4 MSPS */
+    /* --- telemetry ---------------------------------------------------------- */
+    /* 80k samples = 20 ms @4 MSPS -> 50 status messages/s.  The old 500k
+     * (125 ms, 8 Hz) made the level bar visibly sluggish: it could only move
+     * 8 times per second and held each window's peak for the full 125 ms. */
+    static constexpr uint64_t kStatusIntervalSamples = 80000; /* 20 ms @4 MSPS */
     uint64_t samples_since_status_{0};
     uint32_t bufs_since_status_{0};
     uint64_t sum_mag2_{0};      /* sum of I^2+Q^2 in the window */

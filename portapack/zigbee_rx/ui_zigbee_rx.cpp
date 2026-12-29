@@ -219,23 +219,25 @@ void ZigbeeRxView::send_config() {
         words,
         mode_};
 
-    /* NB: run_image только что перезагрузил M4 — образ грузится ~1-2 с.
-     * Если конфиг уйдёт раньше готовности M4, он ТЕРЯЕТСЯ (указатель на стековый
-     * кадр протухает) и приёмник стартует с нулевыми масками = полная глухота.
-     * Поэтому: пауза на загрузку M4 + до 5 повторов с проверкой подтверждения. */
-    chThdSleepMilliseconds(2000);
+    /* baseband::run_image() already waits for shared_memory.baseband_ready
+     * before returning, so the M4 is ready to receive messages here.  Do NOT
+     * sleep 2 s on the UI thread: send_config() is called on every channel /
+     * frequency / table change and on automatic learn apply/revert, and that
+     * unconditional sleep froze the whole interface for seconds each time.
+     * Keep a short retry in case the M4 is momentarily busy (DMA buffer
+     * processing); an ack normally arrives in ~1 ms. */
     for (unsigned attempt = 0; attempt < 5; ++attempt) {
         shared_memory.baseband_message = &message;
         creg::m0apptxevent::assert_event();
 
-        unsigned count = 1000;
+        unsigned count = 50;
         for (; count && shared_memory.baseband_message; --count) {
             chThdSleepMilliseconds(1);
         }
         if (!shared_memory.baseband_message) {
             break;                              // M4 подтвердил приём конфига
         }
-        chThdSleepMilliseconds(300);            // M4 ещё не готов — повторить
+        chThdSleepMilliseconds(20);             // M4 занят — повторить
     }
 }
 
@@ -359,7 +361,13 @@ void ZigbeeRxView::on_status(const zigbee::ZigbeeFrameMessage* const msg) {
     const uint16_t level = (uint16_t)msg->data[14] | ((uint16_t)msg->data[15] << 8);
     const uint16_t pk_lvl =
         (uint16_t)msg->data[21] | ((uint16_t)msg->data[22] << 8);
+    /* bar follows every 50 Hz status; the text line is refreshed at ~10 Hz
+     * (its numbers change slowly and each Text::set allocates + repaints) */
     level_bar.set_level(pk_lvl);
+    if (++status_div_ < 5) {
+        return;
+    }
+    status_div_ = 0;
 
     char buf[48];
     uint8_t p = 0;
@@ -395,7 +403,7 @@ ZigbeeRxView::~ZigbeeRxView() {
 
 /* сторожевой таймер: тики дисплея без телеметрии дольше ~5 с => M4 завис
  * (DMA-ошибка / потерянный конфиг) => перезапуск baseband-образа.
- * Телеметрия при живом M4 идёт 8 раз/с - ложных срабатываний не бывает. */
+ * Телеметрия при живом M4 идёт ~50 раз/с - ложных срабатываний не бывает. */
 void ZigbeeRxView::on_framesync() {
     ++framesync_since_status_;
     if (framesync_since_status_ >= 300) {
@@ -406,10 +414,9 @@ void ZigbeeRxView::on_framesync() {
 
 void ZigbeeRxView::restart_baseband() {
     baseband::shutdown();
-    baseband::run_image(zigbee::kM4Tag);
-    chThdSleepMilliseconds(2000);            /* M4 грузит образ ~1-2 с */
+    baseband::run_image(zigbee::kM4Tag);     /* waits for baseband_ready */
     framesync_since_status_ = 0;
-    send_config();                            /* с ретраями, см. выше */
+    send_config();                            /* short retries, see above */
 }
 
 /* ------------------------------------------------------------------ */
@@ -616,11 +623,20 @@ bool ZigbeeRxView::solve_beacon(const uint32_t words[24]) {
 
 void ZigbeeRxView::learn_frame(const uint32_t words[24]) {
     ++learn_frames_;
+    const uint16_t prev_mask = learn_mask_;
+    uint32_t prev_w[16];
+    memcpy(prev_w, learn_w_, sizeof(prev_w));
     if (solve_beacon(words)) {
         if (learn_applied_) {
-            /* extension of the applied table: crc-consistent with it */
+            /* extension of the applied table: crc-consistent with it.
+             * Only resend the config when the table actually changed; every
+             * CRC-failing Beacon Request would otherwise hit the baseband
+             * mailbox on the UI thread. */
             learn_fail_ = 0;
-            send_config();
+            if (learn_mask_ != prev_mask ||
+                memcmp(prev_w, learn_w_, sizeof(prev_w)) != 0) {
+                send_config();
+            }
         } else if (!cand_valid_) {
             /* first solution: hold it until a second frame agrees - a false
              * candidate is tied to one frame's seq/FCS words and will not

@@ -269,7 +269,12 @@ void ZigbeeRxProcessor::execute(const buffer_c8_t& buffer) {
         }
         if ((N & 7u) == 7u) {
             env_fast_ += ((int32_t)env_pk_ - env_fast_) >> 3;
-            env_slow_ += ((int32_t)env_pk_ - env_slow_) >> 9;
+            /* Q8 fixed point: with plain mg units the >>9 EMA rounded every
+             * small delta to zero, so in quiet air (< sqrt(512) amplitude)
+             * env_slow_ never converged and the first burst saw floor == 0.
+             * Keeping 8 fractional bits makes the floor track real noise at
+             * any gain. */
+            env_slow_q_ += (((int32_t)env_pk_ << 8) - env_slow_q_) >> 9;
             /* VU source: peak of the SMOOTHED envelope - a single glitch
              * sample moves it by ~1/8 (bar stays sane), a real burst (many
              * samples) drives it fully */
@@ -278,8 +283,9 @@ void ZigbeeRxProcessor::execute(const buffer_c8_t& buffer) {
             }
             env_pk_ = 0;
             quiet_ += 8;
+            const int32_t slow_mg = env_slow_q_ >> 8;
             if (!calib_wait_ && quiet_ > 15000 && !collecting_ &&
-                env_fast_ > env_slow_ + (env_slow_ >> 1) + 2000) {
+                env_fast_ > slow_mg + (slow_mg >> 1) + 2000) {
                 calib_wait_ = 1000; /* snapshot after ~250 us */
                 quiet_ = 0;
             }
@@ -412,7 +418,12 @@ void ZigbeeRxProcessor::execute(const buffer_c8_t& buffer) {
     samples_since_status_ += n;
     if (samples_since_status_ >= kStatusIntervalSamples) {
         push_status();
-        samples_since_status_ = 0;
+        /* keep the ASCII phase exact (50 Hz mean instead of ~48.8 Hz) */
+        samples_since_status_ -= kStatusIntervalSamples;
+        /* denominator for the next bar reading = ambient level at this
+         * boundary, so a burst sitting right at the end of the current 20 ms
+         * window cannot suppress that window's own reading */
+        env_floor_ = env_slow_q_ >> 8;
         bufs_since_status_ = 0;
         sum_mag2_ = 0;
         mag_count_ = 0;
@@ -630,16 +641,36 @@ void ZigbeeRxProcessor::push_status() {
     msg.data[14] = (uint8_t)amp;
     msg.data[15] = (uint8_t)(amp >> 8);
 
-    /* VU bar source: peak envelope MINUS ambient noise floor (env_slow_),
-     * normalized to full scale - the bar falls to zero in quiet air at any
-     * gain and jumps on real transmissions */
+    /* VU bar source: peak envelope amplitude of this 20 ms window relative to
+     * the ambient floor measured at the previous window boundary (env_floor_).
+     * Using the boundary value (with the current floor as fallback for the
+     * very first status) removes the dropouts when a burst happens to sit at
+     * the very end of the status window.  Mapped linearly in dB over 9..36 dB
+     * (9 steps of 3 dB): gain-independent and full-scale dynamic; falls to 0
+     * in pauses at any gain. */
     const uint32_t pk = isqrt32(peak_mag2_);
-    const uint32_t ns = isqrt32(env_slow_);
+    int32_t floor_mg = env_floor_ > 0 ? env_floor_ : (env_slow_q_ >> 8);
+    if (floor_mg < 1) {
+        floor_mg = 1; /* mg < 1 rounds to 0 in totally silent air */
+    }
+    const uint32_t ns = isqrt32((uint32_t)floor_mg);
     uint32_t lvl = 0;
-    if (pk > ns && ns < 180u) {
-        lvl = ((pk - ns) * 255u) / (180u - ns);
-        if (lvl > 255u) {
+    if (ns > 0u && pk > ns) {
+        /* ratio = pk / ns in Q8 (256 == 0 dB) */
+        const uint32_t r = (pk << 8) / ns;
+        /* round(256 * 10^(dB/20)) for dB = 9, 12, 15, ..., 36 */
+        static const uint32_t kThr[10] = {
+            722u, 1019u, 1440u, 2033u, 2872u,
+            4057u, 5731u, 8095u, 11435u, 16153u};
+        if (r >= kThr[9]) {
             lvl = 255u;
+        } else if (r >= kThr[0]) {
+            uint8_t i = 0;
+            while (i < 8u && r >= kThr[i + 1u]) {
+                ++i;
+            }
+            const uint32_t span = kThr[i + 1u] - kThr[i];
+            lvl = (i * 255u + ((r - kThr[i]) * 255u) / span) / 9u;
         }
     }
     msg.data[21] = (uint8_t)lvl;

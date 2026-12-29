@@ -78,7 +78,17 @@ class LevelBar : public Widget {
     LevelBar(Rect parent_rect) : Widget{parent_rect} {
     }
     void set_level(const uint32_t v) {
-        const uint32_t nv = (v > 255u) ? 255u : v;
+        const uint32_t target = (v > 255u) ? 255u : v;
+        uint32_t nv = target;
+        if (target < level_) {
+            /* Fast attack, smooth decay. Telemetry now arrives at ~50 Hz;
+             * closing 25% of the gap (+2) per update gives a ~0.3 s fall
+             * from full scale, so short Zigbee packets stay visible as
+             * lively VU blips instead of jumping or lingering for seconds. */
+            const uint32_t d = level_ - target;
+            const uint32_t step = (d >> 2) + 2u;
+            nv = (step >= d) ? target : (level_ - step);
+        }
         if (nv != level_) {
             level_ = nv;
             set_dirty();
@@ -86,7 +96,12 @@ class LevelBar : public Widget {
     }
     void paint(Painter& painter) override {
         const auto rect = screen_rect();
-        painter.draw_rectangle(rect, Color::black());
+        /* A dirty child is repainted alone: the parent is NOT redrawn behind
+         * it (see Painter::paint_widget). Without wiping the interior here
+         * the pixels of every previous, longer fill stay on screen and the
+         * bar can only grow - it never falls back when the signal drops. */
+        painter.fill_rectangle(rect, Color::black());
+        painter.draw_rectangle(rect, Color::dark_grey());
         const uint32_t w = (uint32_t)rect.width() - 2u;
         const uint32_t fill = w * level_ / 255u;
         const uint32_t cap = w * 4u / 5u; /* right 20% of scale = red zone */
@@ -213,6 +228,7 @@ class ZigbeeRxView : public View {
     bool learn_applied_{false}; /* learned table pushed to the M4 */
     bool cand_valid_{false};    /* first solution held for confirmation */
     uint8_t learn_fail_{0};     /* solver failures since the apply */
+    uint8_t status_div_{0};     /* throttle for the text_status line (~10 Hz) */
 
     RFAmpField field_rf_amp{
         {13 * 8, UI_POS_Y(0)}};
@@ -232,15 +248,20 @@ class ZigbeeRxView : public View {
         {UI_POS_X(3), UI_POS_Y(1)},
         3,
         {}};
+    /* Row 1 layout must not overlap: a Text::set() only dirties itself and
+     * Text::paint() fills its ENTIRE rect with the background colour, so an
+     * oversized stats rect was wiping the T: label, the table selector and
+     * the level bar on every received frame.  x: CH:0..24, chan 24..48,
+     * stats 48..144 (12 chars), T: 144..160, table 160..192, bar 192..240. */
     Text text_stats{
-        {UI_POS_X(8), UI_POS_Y(1), UI_POS_WIDTH_REMAINING(8), 16},
+        {UI_POS_X(6), UI_POS_Y(1), UI_POS_WIDTH(12), 16},
         "OK:0 BAD:0"};
     Text text_tbl_label{
-        {UI_POS_X(17), UI_POS_Y(1), 2 * 8, 16},
+        {UI_POS_X(18), UI_POS_Y(1), 2 * 8, 16},
         "T:"};
     OptionsField field_table{
-        {UI_POS_X(19), UI_POS_Y(1)},
-        5,
+        {UI_POS_X(20), UI_POS_Y(1)},
+        4,
         {}};
 
     /* live baseband telemetry + learning progress */
